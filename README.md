@@ -4,7 +4,7 @@ A responsive psychology learning journal built with HTML, CSS and JavaScript. Ev
 
 ## Access and privacy
 
-**The global journal is public.** Anyone who can access the Firebase project can read, add, edit or delete its entries and custom categories once the included rules are published. Do not store sensitive or private observations here. The rules restrict public access to the two global collections and validate writes, but they cannot identify or authorize individual visitors.
+**The global journal is public.** Anyone who can access the Firebase project can read, add, edit or delete its entries and custom categories once the included rules are published. Version history and trash are public too. Do not store sensitive or private observations here. The rules validate writes but cannot identify or authorize individual visitors.
 
 ## Run locally
 
@@ -34,6 +34,12 @@ For another project, replace the exported object in **firebase-config.js** with 
 - Select a day in Learning Calendar to see its entries. Insights shows the last seven days, current streak, monthly count and category distribution.
 - Bookmark entries using the bookmark button. Export the journal as JSON from Insights.
 - Use Ctrl+K or Command+K for quick search. Use Ctrl+Shift+S to show or hide the sidebar. The desktop sidebar and theme preferences are saved in the browser.
+- Drafts automatically save to this browser's local storage. Reopen Add Learning or the same entry's editor to resume. Discard draft explicitly to remove it. Saving to Firestore clears the corresponding local draft.
+- Insights includes a yearly activity heatmap with year navigation and date selection.
+- Add source references in the editor with a type, title, optional creator and web link.
+- Open Version history on a learning to preview and restore earlier edits. Restoring also archives the current version.
+- Reading mode provides a distraction-free view with adjustable text size and font.
+- Deleted learnings move to Trash bin. Restore them or confirm permanent deletion, which also removes their version history.
 
 Dates use local calendar days in YYYY-MM-DD format. A streak counts consecutive days ending today or yesterday. The monthly count uses the current local month.
 
@@ -44,6 +50,7 @@ Dates use local calendar days in YYYY-MM-DD format. A streak counts consecutive 
 - `icons.js`, `art.js`, `favicon.svg` — SVG artwork
 - `dropdowns.js` — styled, keyboard-accessible dropdowns
 - `editor.js` — concept formatting and safe HTML handling
+- `drafts.js`, `sources.js`, `heatmap.js` — local drafts, source references and activity visualization
 - `firebase.js`, `firebase-config.js` — Firestore integration and web configuration
 - `firestore.rules`, `firebase.json` — rules and CLI configuration
 
@@ -51,5 +58,6 @@ Dates use local calendar days in YYYY-MM-DD format. A streak counts consecutive 
 
 - `users/global/learnings/{learningId}`
 - `users/global/categories/{categoryId}`
+- `users/global/versions/{versionId}`
 
 Live listeners keep open views updated across visitors. Firestore rules must be published in the configured project before reads and writes can succeed.

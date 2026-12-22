@@ -21,6 +21,7 @@ const state = {
   selected: '', filters: { search: '', category: '', date: '', tag: '', sort: 'new', saved: false }
 };
 let unsubscribers = [], modalAction = null, draftTimer = null, cachedVersions = { entryId: null, list: [] };
+let popupResolve = null;
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const dateKey = date => `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
 const today = () => dateKey(new Date());
@@ -70,6 +71,25 @@ function showModal(title, content, options = {}) {
   if (!modal.open) modal.showModal();
 }
 function closeModal() { if (modal.open) modal.close(); modalAction = null; }
+function closePopup(result) {
+  if (!popupResolve) return;
+  const resolve = popupResolve;
+  popupResolve = null;
+  modal.close();
+  resolve(result);
+}
+function askPopup({ title, message, confirm = 'Continue', cancel = 'Cancel', danger = false }) {
+  if (popupResolve) closePopup(false);
+  modal.className = 'confirm-popup';
+  modalContent.innerHTML = `<div class="dialog-head"><h2 id="modal-title">${esc(title)}</h2>
+    <button class="icon-button" data-action="popup-cancel" aria-label="Close">${icon('close')}</button></div>
+    <div class="dialog-form"><p>${esc(message)}</p><div class="form-actions">
+    <button class="secondary" data-action="popup-cancel">${esc(cancel)}</button>
+    <button class="${danger ? 'danger' : 'primary'}" data-action="popup-confirm">${esc(confirm)}</button></div></div>`;
+  $('#modal-feedback').textContent = '';
+  modal.showModal();
+  return new Promise(resolve => { popupResolve = resolve; });
+}
 function requireConnection() {
   if (state.services && !state.loading && !state.loadError) return true;
   toast(state.loadError || 'The journal is connecting. Please try again shortly.',true);
@@ -524,15 +544,23 @@ function toggleSidebar() {
     syncSidebar();
   }
 }
-function changeRoute() {
+async function changeRoute() {
   const next = location.hash.slice(1);
   const route = routes.some(r => r[0] === next) ? next : 'dashboard';
   if (route === state.route) { setMenu(false); return; }
-  if (state.dirty && !window.confirm('Discard your unsaved changes?')) {
+  if (state.dirty && !await askPopup({ title:'Leave this draft?', message:'Your changes will be saved in this browser so you can continue later.', confirm:'Leave page' })) {
     history.replaceState(null,'','#' + state.route); return;
   }
   clearTimeout(draftTimer);
-  if (state.route === 'add' && state.dirty) clearDraft(state.editing);
+  if (state.route === 'add' && state.dirty) {
+    const data = formDraftData();
+    if (data && !writeDraft(state.editing,data)) {
+      toast('Could not save the draft in this browser.',true);
+      if (!await askPopup({ title:'Leave without saving?', message:'This browser could not save the draft. Your current changes will be lost.', confirm:'Leave anyway', danger:true })) {
+        history.replaceState(null,'','#' + state.route); return;
+      }
+    }
+  }
   state.dirty = false;
   if (route !== 'add') state.editing = null;
   state.route = route;
@@ -555,6 +583,8 @@ document.addEventListener('click', async event => {
   const button = event.target.closest('[data-action]');
   if (!button) return;
   const { action, id, name, date, version, month } = button.dataset;
+  if (action === 'popup-cancel') { closePopup(false); return; }
+  if (action === 'popup-confirm') { closePopup(true); return; }
   if (action === 'reload') { location.reload(); return; }
   if (action === 'close-modal') { closeModal(); return; }
   if (action === 'read') { readEntry(id); return; }
@@ -606,7 +636,7 @@ document.addEventListener('click', async event => {
   }
   if (action === 'pdf') { printEntry(id); return; }
   if (action === 'edit') {
-    if (state.dirty && !window.confirm('Discard your unsaved changes?')) return;
+    if (state.dirty && !await askPopup({ title:'Discard this draft?', message:'Your current unsaved draft will be kept in this browser.', confirm:'Discard changes', danger:true })) return;
     state.dirty = false; state.editing = id; closeModal(); go('add'); return;
   }
   if (action === 'cancel-edit') { go('learnings'); return; }
@@ -799,7 +829,15 @@ document.addEventListener('keydown',event => {
   if (event.key === 'Escape') { closeReadingMode(); setMenu(false); }
 });
 modal.addEventListener('close',() => { modalAction = null; });
-window.addEventListener('beforeunload',event => { if (state.dirty) { event.preventDefault(); event.returnValue = ''; } });
+window.addEventListener('beforeunload',event => {
+  if (state.dirty) {
+    if (state.route === 'add') {
+      const data = formDraftData();
+      if (data) writeDraft(state.editing,data);
+    }
+    event.preventDefault(); event.returnValue = '';
+  }
+});
 window.addEventListener('hashchange',changeRoute);
 
 async function startFirebase() {
