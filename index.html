@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#edf0eb">
+  <title>Mindfield - Psychology Learning Journal</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div id="app">
+    <div class="scrim" id="scrim"></div>
+    <aside class="sidebar" id="sidebar" aria-label="Main navigation">
+      <button class="sidebar-close icon-button" id="sidebar-close" type="button" aria-label="Close sidebar"></button>
+      <a class="brand" href="#dashboard" aria-label="Mindfield home">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 44 44" fill="none"><path d="M22 35V15m0 12c-9 0-14-6-14-15 9 0 14 5 14 15Zm0-6c0-8 5-13 14-15 0 9-5 15-14 15Z" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 16c4 2 7 5 10 10m10-15c-4 3-7 6-10 11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>
+        <span><strong>Mindfield</strong><small>LEARNING JOURNAL</small></span>
+      </a>
+      <div class="nav-label">WORKSPACE</div>
+      <nav id="navigation"></nav>
+      <div class="sidebar-bottom">
+        <button class="theme-control" id="theme-toggle" type="button"></button>
+        <div class="account" id="account"></div>
+      </div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <button class="icon-button menu-toggle" id="menu-toggle" type="button" aria-controls="sidebar" aria-label="Toggle sidebar" aria-expanded="true" title="Toggle sidebar (Ctrl+Shift+S)"></button>
+        <div class="breadcrumb"><span>Workspace</span><span class="crumb-divider">/</span><strong id="crumb">Dashboard</strong></div>
+        <div class="top-actions">
+          <button class="search-trigger" id="quick-search" type="button"><span id="search-icon"></span><span class="search-text">Quick search</span><kbd>⌘ K</kbd></button>
+          <button class="icon-button mobile-search" id="mobile-search" aria-label="Quick search"></button>
+        </div>
+      </header>
+      <main id="main" tabindex="-1"></main>
+    </div>
+  </div>
+  <div id="toast-region" class="toast-region" aria-live="polite"></div>
+  <dialog id="modal" aria-labelledby="modal-title"><div id="modal-content"></div><div id="modal-feedback" role="status" aria-live="polite"></div></dialog>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

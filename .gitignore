@@ -1,0 +1,11 @@
+.remote-code-express/
+.firebase/
+node_modules/
+.env
+.env.*
+!.env.example
+*.log
+*.pem
+*service-account*.json
+.DS_Store
+Thumbs.db
