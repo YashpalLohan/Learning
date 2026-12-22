@@ -1,7 +1,7 @@
 import { icon } from './icons.js';
 import { mindArt } from './art.js';
 import { enhanceSelects, refreshSelect } from './dropdowns.js';
-import { cleanHTML, editorToolbar, attachEditor } from './editor.js';
+import { cleanHTML, editorToolbar, attachEditor, richValue, storeRichValue } from './editor.js';
 import * as firebase from './firebase.js';
 
 const $ = selector => document.querySelector(selector);
@@ -158,26 +158,31 @@ function renderResults() {
 function field(id, label, control, full = false) {
   return `<div class="field ${full ? 'full' : ''}"><label for="${id}">${label}</label>${control}</div>`;
 }
+const reflections = [['explanation','Detailed Explanation'],['example','Real-life Example'],['observation','Personal Observation'],['takeaway','Key Takeaway']];
+function editorField(id, label, html, full = false) {
+  return `<div class="field ${full ? 'full' : ''}"><span class="field-label" id="${id}-label">${label}</span>
+    <div class="editor-shell"><div class="editor-tools" role="toolbar" aria-label="${label} formatting">${editorToolbar()}</div>
+    <div id="${id}" class="editor" contenteditable="true" data-placeholder="Write your ${label.toLowerCase()} here…" role="textbox" aria-multiline="true" aria-labelledby="${id}-label">${html}</div>
+    <div class="editor-footer"><span>${label}</span><span class="editor-count"></span></div></div></div>`;
+}
 function addForm() {
   const e = state.entries.find(item => item.id === state.editing) || {};
   main.innerHTML = heading(state.editing ? 'Edit Learning' : 'Add Learning','Capture a concept, an example, and your own reflections.') +
     `<form id="learning-form" class="panel form-panel">
       <div class="form-grid">
-      ${field('title','Title',`<input id="title" name="title" maxlength="160" required placeholder="Give this learning a title" value="${esc(e.title)}">`,true)}
-      ${field('date','Date',`<input id="date" name="date" type="date" min="0001-01-01" max="9999-12-31" required value="${esc(e.date || today())}">`)}
-      ${field('category','Category',`<select id="category" name="category" required>${options(categories(),e.category || '', 'Choose a category')}</select>`)}
-      <div class="field full"><span class="field-label" id="concept-label">Main Learning / Concept</span>
-        <div class="editor-shell"><div class="editor-tools" role="toolbar" aria-label="Concept formatting">
-          ${editorToolbar()}
-        </div><div id="concept" class="editor" contenteditable="true" data-placeholder="Write your main learning here…" role="textbox" aria-multiline="true" aria-labelledby="concept-label" aria-required="true">${cleanHTML(e.concept)}</div>
-        <div class="editor-footer"><span>Concept editor</span><span class="editor-count"></span></div></div>
+      <div class="form-top full">
+        ${field('title','Title',`<input id="title" name="title" maxlength="160" required placeholder="Give this learning a title" value="${esc(e.title)}">`)}
+        ${field('category','Category',`<select id="category" name="category" required>${options(categories(),e.category || '', 'Choose a category')}</select>`)}
+        ${field('date','Date',`<input id="date" name="date" type="date" min="0001-01-01" max="9999-12-31" required value="${esc(e.date || today())}">`)}
+        ${field('tags','Tags',`<input id="tags" name="tags" maxlength="500" placeholder="Add tags" value="${esc((e.tags || []).join(', '))}">`)}
       </div>
-      ${[['explanation','Detailed Explanation'],['example','Real-life Example'],['observation','Personal Observation'],['takeaway','Key Takeaway']].map(([id,label]) => field(id,label,`<textarea id="${id}" name="${id}" maxlength="20000" placeholder="${label}…">${esc(e[id])}</textarea>`)).join('')}
-      ${field('tags','Tags',`<input id="tags" name="tags" maxlength="500" placeholder="e.g. memory, attention" value="${esc((e.tags || []).join(', '))}">`,true)}
+      ${editorField('concept','Main Learning / Concept',cleanHTML(e.concept),true)}
+      ${reflections.map(([id,label]) => editorField(id,label,richValue(e[id]))).join('')}
       </div><div class="form-actions"><button type="button" class="secondary" data-action="cancel-edit">Cancel</button>
       <button class="primary" type="submit">${icon('check')} Save learning</button></div></form>`;
   enhanceSelects(main);
-  attachEditor($('#concept'), { showModal, closeModal, notify:toast });
+  $('#concept').setAttribute('aria-required','true');
+  main.querySelectorAll('.editor').forEach(editor => attachEditor(editor, { showModal, closeModal, notify:toast }));
 }
 function categoryView() {
   const tally = new Map(counts(state.entries,'category'));
@@ -236,7 +241,7 @@ function render() {
 function readEntry(id) {
   const e = state.entries.find(item => item.id === id);
   if (!e) return;
-  const sections = [['Main Learning / Concept',cleanHTML(e.concept)], ...[['Detailed Explanation',e.explanation],['Real-life Example',e.example],['Personal Observation',e.observation],['Key Takeaway',e.takeaway]].filter(([,v]) => v).map(([k,v]) => [k,esc(v)])];
+  const sections = [['Main Learning / Concept',cleanHTML(e.concept)], ...reflections.filter(([id]) => e[id]).map(([id,label]) => [label,richValue(e[id])])];
   const content = `<div class="card-meta"><span class="pill">${esc(e.category)}</span><span class="muted">${esc(prettyDate(e.date))}</span></div>
     ${sections.map(([label,value]) => `<section class="reading-section"><h3>${label}</h3><div style="white-space:pre-wrap">${value}</div></section>`).join('')}
     <div class="tags" style="margin-top:18px">${(e.tags || []).map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>
@@ -278,7 +283,7 @@ function printEntry(id) {
   const print = document.createElement('article'); print.id = 'print-entry';
   print.innerHTML = `<h1>${esc(e.title)}</h1><p>${esc(e.category)} · ${esc(prettyDate(e.date))}</p>
     <h2>Main Learning / Concept</h2>${cleanHTML(e.concept)}
-    ${[['Detailed Explanation',e.explanation],['Real-life Example',e.example],['Personal Observation',e.observation],['Key Takeaway',e.takeaway]].filter(([,v]) => v).map(([k,v]) => `<h2>${k}</h2><p style="white-space:pre-wrap">${esc(v)}</p>`).join('')}
+    ${reflections.filter(([id]) => e[id]).map(([id,label]) => `<h2>${label}</h2><div style="white-space:pre-wrap">${richValue(e[id])}</div>`).join('')}
     <p>Tags: ${esc((e.tags || []).join(', '))}</p>`;
   document.body.append(print); closeModal();
   const cleanup = () => { print.remove(); window.removeEventListener('afterprint',cleanup); };
@@ -418,9 +423,13 @@ document.addEventListener('submit', async event => {
   const values = new FormData(form), concept = cleanHTML($('#concept').innerHTML);
   if (!String(values.get('title')).trim() || !plain(concept).trim()) { toast('Add a title and main learning concept.',true); return; }
   if (concept.length > 100000) { toast('The main concept is too long. Shorten it before saving.',true); return; }
+  const reflectionData = Object.fromEntries(reflections.map(([id]) => [id,storeRichValue(document.getElementById(id))]));
+  if (Object.values(reflectionData).some(value => value.length > 20000)) {
+    toast('Each reflection must be under 20,000 characters including formatting.',true); return;
+  }
   const data = {
     title:String(values.get('title')).trim(), date:values.get('date'), category:values.get('category'), concept,
-    ...Object.fromEntries(['explanation','example','observation','takeaway'].map(k => [k,String(values.get(k) || '').trim()])),
+    ...reflectionData,
     tags:[...new Set(String(values.get('tags') || '').split(',').map(t => t.trim()).filter(Boolean))]
   };
   if (data.tags.length > 100) { toast('Use no more than 100 tags.',true); return; }

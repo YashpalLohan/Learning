@@ -26,6 +26,19 @@ export function cleanHTML(value) {
   return [...doc.body.childNodes].map(clean).join('');
 }
 
+// Older reflection fields were stored as plain text. Mark formatted values so
+// existing text containing HTML characters remains readable as written.
+const richPrefix = '<!--mindfield-rich-->';
+export function richValue(value) {
+  const text = String(value || '');
+  return text.startsWith(richPrefix) ? cleanHTML(text.slice(richPrefix.length)) : escapeText(text);
+}
+export function storeRichValue(editor) {
+  const html = cleanHTML(editor.innerHTML);
+  const text = new DOMParser().parseFromString(html, 'text/html').body.textContent;
+  return text.trim() ? richPrefix + html : '';
+}
+
 const groups = [
   [['bold','Bold','<b>B</b>'],['italic','Italic','<i>I</i>'],['underline','Underline','<u>U</u>'],['strikeThrough','Strikethrough','<s>S</s>']],
   [['heading','Heading','H3'],['subheading','Subheading','H4'],['quote','Block quote','“ Quote']],
@@ -43,6 +56,15 @@ export function attachEditor(editor, { showModal, closeModal, notify }) {
   const shell = editor.closest('.editor-shell');
   const toolbar = shell.querySelector('.editor-tools');
   const count = shell.querySelector('.editor-count');
+  shell.addEventListener('dblclick', event => {
+    if (!editor.contains(event.target)) {
+      event.preventDefault(); window.getSelection()?.removeAllRanges(); return;
+    }
+    requestAnimationFrame(() => {
+      const selection = window.getSelection();
+      if (selection && (!editor.contains(selection.anchorNode) || !editor.contains(selection.focusNode))) selection.removeAllRanges();
+    });
+  });
   function updateCount() {
     const words = editor.innerText.trim().split(/\s+/).filter(Boolean).length;
     count.textContent = `${words} ${words === 1 ? 'word' : 'words'}`;

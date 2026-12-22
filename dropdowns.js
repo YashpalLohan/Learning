@@ -77,12 +77,16 @@ export function enhanceSelects(root = document) {
     wrapper.className = 'select-field';
     const trigger = document.createElement('button');
     trigger.type = 'button';
+    trigger.id = id + '-trigger';
     trigger.className = 'select-trigger';
     trigger.setAttribute('role', 'combobox');
     trigger.setAttribute('aria-expanded', 'false');
     trigger.setAttribute('aria-haspopup', 'listbox');
     trigger.setAttribute('aria-controls', id);
-    const label = select.getAttribute('aria-label') || [...select.labels || []].map(el => el.textContent.trim()).join(' ') || 'Choose an option';
+    const labels = [...select.labels || []];
+    const label = select.getAttribute('aria-label') || labels.map(el => el.textContent.trim()).join(' ') || 'Choose an option';
+    // Labels must activate the styled control, never the hidden native select.
+    labels.forEach(el => { el.htmlFor = trigger.id; });
     trigger.setAttribute('aria-label', label);
     trigger.innerHTML = '<span class="select-value"></span><span class="select-chevron">' + icon('chevron') + '</span>';
     const list = document.createElement('div');

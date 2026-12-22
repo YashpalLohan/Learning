@@ -182,14 +182,23 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 .card-actions .icon-button { width: 33px; height: 33px; }
 .card-actions .icon { width: 16px; height: 16px; }
 .tag { color: var(--muted); font-size: 12px; background: var(--surface-hi); border: 1px solid var(--line); border-radius: 16px; padding: 3px 9px; overflow-wrap: anywhere; }
-.form-panel { width: 100%; padding: clamp(18px, 3vw, 32px); }
+.form-panel { width: 100%; padding: clamp(18px, 3vw, 32px); container-type: inline-size; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 19px; }
+.form-top { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(150px, .65fr) 150px minmax(135px, 190px); gap: 12px; align-items: end; }
+.form-top input, .form-top .select-trigger { min-height: 43px; width: 100%; font-size: 13px; }
+.form-top .field { gap: 5px; }
+@container (max-width: 760px) {
+  .form-top { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 420px) {
+  .form-top > .field:nth-child(-n+2) { grid-column: 1 / -1; }
+}
 .field { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
 .field label, .field-label { font-weight: 700; font-size: 13px; }
 .field.full { grid-column: 1 / -1; }
 textarea { resize: vertical; min-height: 95px; }
 #learning-form textarea { min-height: 135px; }
-.editor-shell { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; box-shadow: var(--inset); }
+.editor-shell { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; box-shadow: var(--inset); user-select: none; -webkit-user-select: none; }
 .editor-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 9px; border-bottom: 1px solid var(--line); }
 .tool-group { display: inline-flex; gap: 3px; align-items: center; padding-right: 7px; border-right: 1px solid var(--line); }
 .tool-group:last-child { border-right: 0; padding-right: 0; }
@@ -200,7 +209,7 @@ textarea { resize: vertical; min-height: 95px; }
 .editor-tools button:hover, .editor-tools button[aria-pressed="true"] {
   color: var(--accent-strong); background: var(--accent-soft); border-color: var(--accent);
 }
-.editor { min-height: 190px; box-shadow: none; border: 0; border-radius: 0; overflow-wrap: anywhere; }
+.editor { min-height: 190px; box-shadow: none; border: 0; border-radius: 0; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; -webkit-user-select: text; }
 .editor:empty::before { content: attr(data-placeholder); color: var(--faint); pointer-events: none; }
 .editor-footer { display: flex; justify-content: space-between; gap: 10px; padding: 7px 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
 .editor h3, .editor h4, .reading-section h3 { margin: 10px 0 5px; }
