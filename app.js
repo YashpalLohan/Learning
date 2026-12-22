@@ -12,12 +12,13 @@ const main = $('#main'), modal = $('#modal'), modalContent = $('#modal-content')
 const defaults = ['Cognitive Psychology','Social Psychology','Behavioral Psychology','Emotional Intelligence','Human Behavior','Personality Psychology','Mental Models','Relationships','Neuroscience','Self-Awareness','Decision Making','Miscellaneous'];
 const routes = [
   ['dashboard','Dashboard','home'], ['learnings','My Learnings','book'], ['add','Add Learning','pen'],
-  ['categories','Categories','layers'], ['calendar','Learning Calendar','calendar'], ['insights','Insights','chart'], ['trash','Trash bin','trash']
+  ['categories','Categories','layers'], ['calendar','Learning Calendar','calendar'], ['words','Word of the Day','word'], ['insights','Insights','chart'], ['trash','Trash bin','trash']
 ];
 const state = {
   route: 'dashboard', services: null, entries: [], trash: [], custom: [], loading: firebase.configured, loadError: '',
-  heatYear: new Date().getFullYear(),
+  heatYear: new Date().getFullYear(), words: [], wordLoading: true, editingWord: null,
   editing: null, dirty: false, month: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
+  wordDate: '', wordDirty: false,
   selected: '', filters: { search: '', category: '', date: '', tag: '', sort: 'new', saved: false }
 };
 let unsubscribers = [], modalAction = null, draftTimer = null, cachedVersions = { entryId: null, list: [] };
@@ -301,6 +302,30 @@ function trashView() {
           </div></article>`).join('')}</div>`
       : `<div class="panel">${empty('trash','Trash bin is empty','Deleted learnings will appear here so you can recover them anytime.')}</div>`);
 }
+const wordFields = [['meaning','Meaning'],['notes','Personal notes']];
+function wordView() {
+  const selected = state.words.find(w => w.id === state.editingWord || w.date === state.wordDate);
+  const item = state.editingWord ? selected : null;
+  const recent = [...state.words].sort((a,b) => (b.date || '').localeCompare(a.date || ''));
+  main.innerHTML = heading('Word of the Day','Build your psychology vocabulary, one word at a time.') +
+    `<div class="word-layout"><section class="panel word-form-panel">
+      <div class="panel-heading"><div><h2>${item ? 'Edit word' : 'Add a word'}</h2><p>Save a word and the context that makes it memorable.</p></div>
+      ${state.words.some(w => w.date === state.wordDate && w.id !== item?.id) ? '<span class="pill">A word is already set for this date</span>' : ''}</div>
+      <form id="word-form" class="word-form">
+        <div class="word-top">
+          ${field('word-text','Word',`<input id="word-text" maxlength="120" required placeholder="e.g. confirmation bias" value="${esc(item?.word || '')}">`)}
+          ${field('word-date','Date',`<input id="word-date" type="date" required value="${esc(item?.date || state.wordDate)}">`)}
+        </div>
+        ${wordFields.map(([id,label]) => editorField('word-'+id,label,richValue(item?.[id]))).join('')}
+        <div class="form-actions">${item ? '<button type="button" class="secondary" data-action="cancel-word-edit">Cancel edit</button>' : ''}
+          <button class="primary" type="submit">${icon('check')} ${item ? 'Update word' : 'Save word'}</button></div>
+      </form>
+    </section><aside class="word-history"><section class="panel"><div class="panel-heading"><div><h2>Vocabulary history</h2><p>${recent.length} saved ${recent.length === 1 ? 'word' : 'words'}</p></div></div>
+      ${recent.length ? `<div class="word-history-list">${recent.map(w => `<article class="word-history-row"><button class="word-history-open" data-action="read-word" data-id="${esc(w.id)}"><span class="word-date">${esc(prettyDate(w.date,{month:'short',day:'numeric'}))}</span><span class="word-history-copy"><strong>${esc(w.word)}</strong><span class="muted">${esc(plain(richValue(w.meaning)).slice(0,100))}</span></span></button>
+        <div class="card-actions"><button class="icon-button" data-action="edit-word" data-id="${esc(w.id)}" aria-label="Edit ${esc(w.word)}">${icon('pen')}</button><button class="icon-button" data-action="delete-word" data-id="${esc(w.id)}" aria-label="Delete ${esc(w.word)}">${icon('trash')}</button></div></article>`).join('')}</div>` : empty('word','No words yet','Add the first word to start your vocabulary.') }
+    </section></aside></div>`;
+  main.querySelectorAll('.editor').forEach(editor => attachEditor(editor,{showModal,closeModal,notify:toast}));
+}
 function render() {
   renderChrome();
   if (state.route === 'dashboard') dashboard();
@@ -310,6 +335,7 @@ function render() {
   if (state.route === 'calendar') calendarView();
   if (state.route === 'insights') insights();
   if (state.route === 'trash') trashView();
+  if (state.route === 'words') wordView();
   if (state.loadError) main.insertAdjacentHTML('afterbegin',`<div class="notice" role="alert">${esc(state.loadError)} <button class="text-link" data-action="reload">Reload</button></div>`);
 }
 function entrySectionsHTML(e) {
@@ -587,6 +613,28 @@ document.addEventListener('click', async event => {
   if (action === 'popup-confirm') { closePopup(true); return; }
   if (action === 'reload') { location.reload(); return; }
   if (action === 'close-modal') { closeModal(); return; }
+  if (action === 'read-word') {
+    const w = state.words.find(item => item.id === id);
+    if (w) showModal(w.word,`<div class="card-meta"><span class="pill">Word of the Day</span><span class="muted">${esc(prettyDate(w.date))}</span></div>
+      ${wordFields.filter(([key]) => w[key]).map(([key,label]) => `<section class="reading-section"><h3>${label}</h3><div>${richValue(w[key])}</div></section>`).join('')}
+      <div class="form-actions"><button class="primary" data-action="edit-word" data-id="${esc(w.id)}">${icon('pen')} Edit word</button></div>`,{reading:true});
+    return;
+  }
+  if (action === 'edit-word') {
+    state.editingWord = id; state.wordDirty = false; closeModal(); wordView(); return;
+  }
+  if (action === 'cancel-word-edit') { state.editingWord = null; state.wordDirty = false; wordView(); return; }
+  if (action === 'delete-word') {
+    const word = state.words.find(w => w.id === id);
+    if (!word) return;
+    modalAction = async () => {
+      await firebase.deleteDocument(state.services,'words',id);
+      state.editingWord = null; toast('Word deleted.');
+    };
+    showModal('Delete this word?',`<div class="dialog-form"><p>“${esc(word.word)}” will be permanently deleted.</p>
+      <div class="form-actions"><button class="secondary" data-action="close-modal">Cancel</button><button class="danger" data-action="confirm-delete">Delete word</button></div></div>`);
+    return;
+  }
   if (action === 'read') { readEntry(id); return; }
   if (action === 'reading-mode') { openReadingMode(id); return; }
   if (action === 'exit-reading') { closeReadingMode(); return; }
@@ -716,7 +764,7 @@ document.addEventListener('click', async event => {
   }
   if (action === 'confirm-delete') {
     const fn = modalAction;
-    if (fn) await runAction(button,async () => { await fn(); closeModal(); }); return;
+    if (fn) await runAction(button,async () => { await fn(); closeModal(); if (state.route === 'words') wordView(); }); return;
   }
   if (action === 'bookmark' && requireConnection()) {
     const entry = state.entries.find(e => e.id === id);
@@ -751,6 +799,7 @@ document.addEventListener('click', async event => {
 });
 document.addEventListener('input', event => {
   if (event.target.closest('#learning-form')) { state.dirty = true; scheduleDraft(); }
+  if (event.target.closest('#word-form')) state.wordDirty = true;
   if (event.target.id === 'filter-search') { state.filters.search = event.target.value; renderResults(); }
   if (event.target.id === 'global-search') searchResults(event.target.value);
 });
@@ -758,13 +807,28 @@ document.addEventListener('change', event => {
   const map = {'filter-category':'category','filter-date':'date','filter-tag':'tag','filter-sort':'sort'};
   if (map[event.target.id]) { state.filters[map[event.target.id]] = event.target.value; renderResults(); }
   if (event.target.closest('#learning-form')) { state.dirty = true; scheduleDraft(); }
+  if (event.target.closest('#word-form')) state.wordDirty = true;
 });
 document.addEventListener('submit', async event => {
   const form = event.target;
-  if (!['learning-form','category-form'].includes(form.id)) return;
+  if (!['learning-form','category-form','word-form'].includes(form.id)) return;
   event.preventDefault();
   const button = form.querySelector('[type=submit]');
   if (!requireConnection()) return;
+  if (form.id === 'word-form') {
+    const word = $('#word-text').value.trim(), date = $('#word-date').value;
+    const values = Object.fromEntries(wordFields.map(([id]) => [id,storeRichValue($('#word-'+id))]));
+    if (!word || !date) { toast('Enter a word and date.',true); return; }
+    if (values.meaning.replace(/^<!--mindfield-rich-->/,'').length < 1) { toast('Add the word meaning.',true); return; }
+    if (Object.values(values).some(value => value.length > 20000)) { toast('Each word field must be under 20,000 characters.',true); return; }
+    await runAction(button,async () => {
+      const existing = state.editingWord ? state.words.find(w => w.id === state.editingWord) : state.words.find(w => w.date === date);
+      await firebase.saveDocument(state.services,'words',existing?.id || null,{word,date,...values});
+      state.editingWord = null; state.wordDirty = false; toast('Word saved.');
+      wordView();
+    });
+    return;
+  }
   if (form.id === 'category-form') {
     const name = $('#category-name').value.trim();
     if (!name || categories().some(c => c.toLowerCase() === name.toLowerCase())) { toast('Choose a unique category name.',true); return; }
@@ -873,6 +937,10 @@ async function startFirebase() {
       update('learnings');
     },failed));
     unsubscribers.push(firebase.watchCollection(state.services,'categories',items => { state.custom = items; update('categories'); },failed));
+    unsubscribers.push(firebase.watchCollection(state.services,'words',items => {
+      state.words = items;
+      if (state.route === 'words' && !state.wordDirty) wordView();
+    },failed));
   } catch (error) {
     state.loading = false; state.loadError = 'Could not connect to Firebase. ' + errorMessage(error);
     if (state.route === 'add') { renderChrome(); toast(state.loadError,true); } else render();
@@ -886,5 +954,6 @@ syncSidebar();
 const initial = location.hash.slice(1);
 if (routes.some(r => r[0] === initial)) state.route = initial;
 state.selected = today();
+state.wordDate = today();
 render();
 startFirebase();

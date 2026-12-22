@@ -16,6 +16,7 @@ const paths = {
   menu: '<path d="M3 6h18M3 12h18M3 18h18"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   trash: '<path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/>',
+  word: '<path d="M4 5h16M4 10h16M4 15h11M4 20h8"/><path d="M18 14v7m-3-4h6"/>',
   bookmark: '<path d="M6 3h12v19l-6-4-6 4V3Z"/>',
   download: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>',
   check: '<path d="m4 12 5 5L20 6"/>',

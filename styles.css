@@ -222,6 +222,19 @@ textarea { resize: vertical; min-height: 95px; }
 .editor a, .reading-section a, #print-entry a { color: var(--accent-strong); text-decoration: underline; }
 .form-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 24px; }
 .calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 7px; }
+.word-layout { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(300px, .8fr); gap: 20px; align-items: start; }
+.word-history-list { display: grid; gap: 10px; }
+.word-history-row { display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface-hi); min-width: 0; }
+.word-history-open { display: grid; grid-template-columns: 56px minmax(110px, .7fr) minmax(0, 1.5fr); align-items: center; gap: 12px; flex: 1; min-width: 0; padding: 7px; color: var(--ink); background: transparent; text-align: left; border-radius: 9px; }
+.word-history-open:hover { background: var(--accent-soft); }
+.word-date { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.word-history-copy { display: contents; }
+.word-history-copy strong { font: 700 15px 'Manrope', sans-serif; overflow-wrap: anywhere; }
+.word-history-copy .muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.word-history-row .card-actions { flex: none; padding: 0; }
+.word-form { display: grid; gap: 15px; }
+.word-top { display: grid; grid-template-columns: minmax(0, 1fr) 180px; gap: 14px; }
+.draft-status { display: flex; align-items: center; gap: 10px; margin: -12px 0 18px; color: var(--muted); font-size: 12px; }
 .weekday { text-align: center; color: var(--muted); font-size: 12px; font-weight: 700; padding: 6px 0; }
 .day { min-height: 57px; background: var(--surface-hi); border-radius: 10px; position: relative; }
 .day.has-entry { background: var(--accent-soft); color: var(--accent-strong); font-weight: 700; }
@@ -267,6 +280,7 @@ dialog::backdrop { background: #18241e66; }
   .learning-grid, .category-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 900px) {
+  .word-layout { grid-template-columns: 1fr; }
   .sidebar { transform: translateX(-100%); visibility: hidden; transition: transform .2s, visibility .2s; width: 250px; }
   .sidebar.open { transform: translateX(0); visibility: visible; }
   .sidebar-close { display: flex; position: absolute; right: 10px; top: 8px; width: 28px; height: 28px; }
@@ -277,6 +291,10 @@ dialog::backdrop { background: #18241e66; }
   .topbar { justify-content: flex-start; }
 }
 @media (max-width: 620px) {
+  .word-history-open { grid-template-columns: 1fr; gap: 3px; }
+  .word-history-copy { display: grid; gap: 2px; }
+  .word-history-copy .muted { white-space: normal; }
+  .word-top { grid-template-columns: minmax(0, 1fr) 135px; }
   .topbar { height: 62px; padding: 0 16px; }
   main { padding: 20px 16px 38px; }
   .breadcrumb > span { display: none; }
