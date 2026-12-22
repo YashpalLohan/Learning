@@ -2,6 +2,9 @@ import { icon } from './icons.js';
 import { mindArt } from './art.js';
 import { enhanceSelects, refreshSelect } from './dropdowns.js';
 import { cleanHTML, editorToolbar, attachEditor, richValue, storeRichValue } from './editor.js';
+import { readDraft, writeDraft, clearDraft } from './drafts.js';
+import { sourceEditor, sourceRow, readSources, sourceDisplay, sourceURL } from './sources.js';
+import { yearlyHeatmap } from './heatmap.js';
 import * as firebase from './firebase.js';
 
 const $ = selector => document.querySelector(selector);
@@ -9,14 +12,15 @@ const main = $('#main'), modal = $('#modal'), modalContent = $('#modal-content')
 const defaults = ['Cognitive Psychology','Social Psychology','Behavioral Psychology','Emotional Intelligence','Human Behavior','Personality Psychology','Mental Models','Relationships','Neuroscience','Self-Awareness','Decision Making','Miscellaneous'];
 const routes = [
   ['dashboard','Dashboard','home'], ['learnings','My Learnings','book'], ['add','Add Learning','pen'],
-  ['categories','Categories','layers'], ['calendar','Learning Calendar','calendar'], ['insights','Insights','chart']
+  ['categories','Categories','layers'], ['calendar','Learning Calendar','calendar'], ['insights','Insights','chart'], ['trash','Trash bin','trash']
 ];
 const state = {
-  route: 'dashboard', services: null, entries: [], custom: [], loading: firebase.configured, loadError: '',
+  route: 'dashboard', services: null, entries: [], trash: [], custom: [], loading: firebase.configured, loadError: '',
+  heatYear: new Date().getFullYear(),
   editing: null, dirty: false, month: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
   selected: '', filters: { search: '', category: '', date: '', tag: '', sort: 'new', saved: false }
 };
-let unsubscribers = [], modalAction = null;
+let unsubscribers = [], modalAction = null, draftTimer = null, cachedVersions = { entryId: null, list: [] };
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const dateKey = date => `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
 const today = () => dateKey(new Date());
@@ -135,7 +139,7 @@ function learnings() {
   enhanceSelects(main);
 }
 function matches(entry, query) {
-  return [entry.title,entry.category,entry.concept,entry.explanation,entry.example,entry.observation,entry.takeaway,...(entry.tags || [])].map(plain).join(' ').toLowerCase().includes(query.trim().toLowerCase());
+  return [entry.title,entry.category,entry.concept,entry.explanation,entry.example,entry.observation,entry.takeaway,...(entry.tags || []),...(entry.sources || []).flatMap(s => [s.title,s.author,s.type])].map(plain).join(' ').toLowerCase().includes(query.trim().toLowerCase());
 }
 function learningCard(e) {
   return `<article class="card learning-card"><div class="card-meta"><span class="pill">${esc(e.category)}</span><span class="muted">${esc(prettyDate(e.date))}</span></div>
@@ -165,19 +169,53 @@ function editorField(id, label, html, full = false) {
     <div id="${id}" class="editor" contenteditable="true" data-placeholder="Write your ${label.toLowerCase()} here…" role="textbox" aria-multiline="true" aria-labelledby="${id}-label">${html}</div>
     <div class="editor-footer"><span>${label}</span><span class="editor-count"></span></div></div></div>`;
 }
+function formDraftData() {
+  const form = $('#learning-form');
+  if (!form) return null;
+  return {
+    title: $('#title')?.value || '',
+    category: $('#category')?.value || '',
+    date: $('#date')?.value || today(),
+    tags: String($('#tags')?.value || '').split(',').map(t => t.trim()).filter(Boolean),
+    concept: cleanHTML($('#concept')?.innerHTML || ''),
+    ...Object.fromEntries(reflections.map(([id]) => [id, storeRichValue(document.getElementById(id))])),
+    sources: readSources()
+  };
+}
+function updateDraftStatus(message, showDiscard = false) {
+  const el = $('#draft-status');
+  if (!el) return;
+  el.innerHTML = `${esc(message)}${showDiscard ? ' <button type="button" class="text-link" data-action="discard-draft">Discard draft</button>' : ''}`;
+}
+function scheduleDraft() {
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(() => {
+    const data = formDraftData();
+    if (!data) return;
+    if (writeDraft(state.editing, data)) {
+      const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      updateDraftStatus(`Draft saved locally at ${time}.`, true);
+    }
+  }, 450);
+}
 function addForm() {
-  const e = state.entries.find(item => item.id === state.editing) || {};
+  const draft = readDraft(state.editing);
+  const e = { ...(state.entries.find(item => item.id === state.editing) || {}), ...(draft?.data || {}) };
+  if (draft) state.dirty = true;
   main.innerHTML = heading(state.editing ? 'Edit Learning' : 'Add Learning','Capture a concept, an example, and your own reflections.') +
+    `<div class="draft-status" id="draft-status" role="status">${draft ? 'Draft restored from this browser.' : 'Drafts save automatically in this browser.'}
+      ${draft ? '<button type="button" class="text-link" data-action="discard-draft">Discard draft</button>' : ''}</div>` +
     `<form id="learning-form" class="panel form-panel">
       <div class="form-grid">
       <div class="form-top full">
         ${field('title','Title',`<input id="title" name="title" maxlength="160" required placeholder="Give this learning a title" value="${esc(e.title)}">`)}
-        ${field('category','Category',`<select id="category" name="category" required>${options(categories(),e.category || '', 'Choose a category')}</select>`)}
+        ${field('category','Category',`<select id="category" name="category" required>${options([...new Set([...categories(), ...(e.category ? [e.category] : [])])],e.category || '', 'Choose a category')}</select>`)}
         ${field('date','Date',`<input id="date" name="date" type="date" min="0001-01-01" max="9999-12-31" required value="${esc(e.date || today())}">`)}
         ${field('tags','Tags',`<input id="tags" name="tags" maxlength="500" placeholder="Add tags" value="${esc((e.tags || []).join(', '))}">`)}
       </div>
       ${editorField('concept','Main Learning / Concept',cleanHTML(e.concept),true)}
       ${reflections.map(([id,label]) => editorField(id,label,richValue(e[id]))).join('')}
+      ${sourceEditor(e.sources)}
       </div><div class="form-actions"><button type="button" class="secondary" data-action="cancel-edit">Cancel</button>
       <button class="primary" type="submit">${icon('check')} Save learning</button></div></form>`;
   enhanceSelects(main);
@@ -226,7 +264,22 @@ function insights() {
     `<section class="stats">${stat('book',state.entries.length,'Total learnings')}${stat('flame',streak() + ' days','Current streak')}${stat('calendar',month,'This month')}</section>
       <div class="dashboard-grid"><section class="panel"><div class="panel-heading"><div><h2>Weekly activity</h2><p>Last seven days</p></div></div>${chart()}</section>
       <section class="panel"><div class="panel-heading"><div><h2>Most studied</h2><p>Your leading category</p></div></div><h3>${esc(most)}</h3></section></div>
+      ${yearlyHeatmap(state.entries, state.heatYear)}
       <section class="panel" style="margin-top:22px"><div class="panel-heading"><div><h2>Category distribution</h2><p>Learnings by topic</p></div></div>${distribution()}</section>`;
+}
+function trashView() {
+  const items = [...state.trash].sort((a,b) => (b.deletedAt?.seconds || 0) - (a.deletedAt?.seconds || 0));
+  main.innerHTML = heading('Trash bin','Recover deleted learnings or remove them permanently.',
+    items.length ? `<button class="danger" data-action="empty-trash">${icon('trash')} Empty trash</button>` : '') +
+    (state.loading ? '<p role="status">Loading trash bin…</p>' : items.length
+      ? `<div class="learning-grid">${items.map(e => `<article class="card learning-card trash-card">
+          <div class="card-meta"><span class="pill">${esc(e.category)}</span><span class="muted">Deleted ${esc(e.deletedAt?.toDate ? e.deletedAt.toDate().toLocaleDateString() : prettyDate(e.date))}</span></div>
+          <h2>${esc(e.title)}</h2><p>${esc(plain(e.concept).slice(0,140))}${plain(e.concept).length > 140 ? '…' : ''}</p>
+          <div class="card-actions">
+            <button class="secondary" data-action="restore-entry" data-id="${esc(e.id)}">${icon('restore')} Restore</button>
+            <button class="danger" data-action="purge-entry" data-id="${esc(e.id)}">${icon('trash')} Delete forever</button>
+          </div></article>`).join('')}</div>`
+      : `<div class="panel">${empty('trash','Trash bin is empty','Deleted learnings will appear here so you can recover them anytime.')}</div>`);
 }
 function render() {
   renderChrome();
@@ -236,27 +289,178 @@ function render() {
   if (state.route === 'categories') categoryView();
   if (state.route === 'calendar') calendarView();
   if (state.route === 'insights') insights();
+  if (state.route === 'trash') trashView();
   if (state.loadError) main.insertAdjacentHTML('afterbegin',`<div class="notice" role="alert">${esc(state.loadError)} <button class="text-link" data-action="reload">Reload</button></div>`);
+}
+function entrySectionsHTML(e) {
+  const sections = [['Main Learning / Concept',cleanHTML(e.concept)], ...reflections.filter(([id]) => e[id]).map(([id,label]) => [label,richValue(e[id])])];
+  return sections.map(([label,value]) => `<section class="reading-section"><h3>${label}</h3><div style="white-space:pre-wrap">${value}</div></section>`).join('') + sourceDisplay(e.sources);
 }
 function readEntry(id) {
   const e = state.entries.find(item => item.id === id);
   if (!e) return;
-  const sections = [['Main Learning / Concept',cleanHTML(e.concept)], ...reflections.filter(([id]) => e[id]).map(([id,label]) => [label,richValue(e[id])])];
   const content = `<div class="card-meta"><span class="pill">${esc(e.category)}</span><span class="muted">${esc(prettyDate(e.date))}</span></div>
-    ${sections.map(([label,value]) => `<section class="reading-section"><h3>${label}</h3><div style="white-space:pre-wrap">${value}</div></section>`).join('')}
+    ${entrySectionsHTML(e)}
     <div class="tags" style="margin-top:18px">${(e.tags || []).map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>
-    <div class="form-actions"><button class="secondary" data-action="pdf" data-id="${esc(id)}">${icon('download')} Save as PDF</button>
+    <div class="form-actions">
+    <button class="secondary" data-action="reading-mode" data-id="${esc(id)}">${icon('expand')} Reading mode</button>
+    <button class="secondary" data-action="history" data-id="${esc(id)}">${icon('history')} History</button>
+    <button class="secondary" data-action="pdf" data-id="${esc(id)}">${icon('download')} Save as PDF</button>
     <button class="primary" data-action="edit" data-id="${esc(id)}">${icon('pen')} Edit</button></div>`;
   showModal(e.title,content,{reading:true});
+}
+function readingPrefs() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('mindfield-reading-prefs') || '{}');
+    return { size: Number(saved.size) || 18, serif: Boolean(saved.serif) };
+  } catch { return { size: 18, serif: false }; }
+}
+function saveReadingPrefs(prefs) {
+  try { localStorage.setItem('mindfield-reading-prefs', JSON.stringify(prefs)); } catch {}
+}
+function closeReadingMode() {
+  const overlay = $('#reading-overlay');
+  if (!overlay) return;
+  overlay.remove();
+  document.body.classList.remove('in-reading-mode');
+  $('#app').removeAttribute('aria-hidden');
+}
+function openReadingMode(id) {
+  const e = state.entries.find(item => item.id === id);
+  if (!e) return;
+  closeModal();
+  closeReadingMode();
+  const prefs = readingPrefs();
+  const overlay = document.createElement('div');
+  overlay.id = 'reading-overlay';
+  overlay.className = 'reading-overlay' + (prefs.serif ? ' serif' : '');
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-labelledby', 'reading-title');
+  overlay.style.setProperty('--reading-size', `${prefs.size}px`);
+  overlay.innerHTML = `<header class="reading-bar">
+      <button type="button" class="secondary" data-action="exit-reading">${icon('left')} Exit reading mode</button>
+      <div class="reading-controls">
+        <button type="button" class="icon-button" data-action="reading-smaller" aria-label="Decrease font size">A-</button>
+        <button type="button" class="icon-button" data-action="reading-larger" aria-label="Increase font size">A+</button>
+        <button type="button" class="secondary" data-action="reading-font" aria-pressed="${prefs.serif}">${prefs.serif ? 'Sans' : 'Serif'}</button>
+      </div>
+    </header>
+    <article class="reading-article">
+      <div class="card-meta"><span class="pill">${esc(e.category)}</span><span class="muted">${esc(prettyDate(e.date))}</span></div>
+      <h1 id="reading-title">${esc(e.title)}</h1>
+      ${entrySectionsHTML(e)}
+      ${(e.tags || []).length ? `<div class="tags" style="margin-top:28px">${e.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
+    </article>`;
+  document.body.append(overlay);
+  document.body.classList.add('in-reading-mode');
+  $('#app').setAttribute('aria-hidden', 'true');
+  overlay.querySelector('[data-action="exit-reading"]').focus();
+}
+const versionFields = [
+  ['title','Title'], ['category','Category'], ['date','Date'],
+  ['concept','Main Learning / Concept'], ['explanation','Detailed Explanation'],
+  ['example','Real-life Example'], ['observation','Personal Observation'],
+  ['takeaway','Key Takeaway'], ['tags','Tags'], ['sources','Source references']
+];
+function normalizeFieldValue(item, key) {
+  const val = item?.[key];
+  if (key === 'tags' || key === 'sources') return JSON.stringify(Array.isArray(val) ? val : []);
+  if (key === 'concept') return cleanHTML(val || '');
+  if (['explanation','example','observation','takeaway'].includes(key)) return richValue(val || '');
+  return String(val || '');
+}
+function diffFields(a, b) {
+  return versionFields.filter(([key]) => normalizeFieldValue(a, key) !== normalizeFieldValue(b, key));
+}
+function renderDiffValue(item, key) {
+  const val = item?.[key];
+  if (key === 'tags') return esc((Array.isArray(val) ? val : []).join(', ') || 'None');
+  if (key === 'sources') return sourceDisplay(val) || '<span class="muted">None</span>';
+  if (key === 'concept') return cleanHTML(val || '') || '<span class="muted">Empty</span>';
+  if (['explanation','example','observation','takeaway'].includes(key)) return richValue(val || '') || '<span class="muted">Empty</span>';
+  return esc(val || 'Empty');
+}
+async function previewVersion(id, versionId) {
+  const entry = state.entries.find(item => item.id === id);
+  if (!entry) return;
+  let versions = cachedVersions.entryId === id ? cachedVersions.list : [];
+  if (!versions.length && requireConnection()) {
+    versions = await firebase.getVersions(state.services, id);
+    cachedVersions = { entryId: id, list: versions };
+  }
+  const v = versions.find(item => item.id === versionId);
+  if (!v || !v.snapshot) { toast('Version snapshot is no longer available.', true); return; }
+  const snap = v.snapshot;
+  const when = v.savedAt?.toDate ? v.savedAt.toDate().toLocaleString() : 'Unknown time';
+  const diffs = diffFields(snap, entry);
+  const diffHTML = diffs.length
+    ? `<section class="version-diff"><h3>Changes compared to current (${diffs.length})</h3>${diffs.map(([key, label]) => `
+        <div class="diff-block">
+          <div class="diff-label">${esc(label)}</div>
+          <div class="diff-cols">
+            <div class="diff-pane"><span>This version</span><div class="diff-body">${renderDiffValue(snap, key)}</div></div>
+            <div class="diff-pane current"><span>Current</span><div class="diff-body">${renderDiffValue(entry, key)}</div></div>
+          </div>
+        </div>`).join('')}</section>`
+    : '<p class="notice">This version matches the current entry.</p>';
+  showModal(snap.title || entry.title, `
+    <div class="card-meta"><span class="pill">${esc(snap.category || entry.category)}</span><span class="muted">Saved ${esc(when)} · Entry date ${esc(prettyDate(snap.date))}</span></div>
+    ${diffHTML}
+    ${entrySectionsHTML(snap)}
+    ${(snap.tags || []).length ? `<div class="tags" style="margin-top:18px">${snap.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
+    <div class="form-actions">
+      <button class="secondary" data-action="history" data-id="${esc(id)}">${icon('left')} Back to history</button>
+      <button class="primary" data-action="restore-version" data-id="${esc(id)}" data-version="${esc(v.id)}">${icon('restore')} Restore this version</button>
+    </div>`, { reading: true });
+}
+async function showHistory(id) {
+  if (!requireConnection()) return;
+  const entry = state.entries.find(item => item.id === id);
+  if (!entry) return;
+  showModal(`Version history: ${entry.title}`, '<p class="muted" role="status">Loading version history…</p>', { reading: true });
+  try {
+    const versions = await firebase.getVersions(state.services, id);
+    cachedVersions = { entryId: id, list: versions };
+    if (!versions.length) {
+      showModal(`Version history: ${entry.title}`, empty('history', 'No earlier versions yet', 'Previous versions are saved automatically each time you edit this learning.') +
+        `<div class="form-actions"><button class="secondary" data-action="read" data-id="${esc(id)}">Back to entry</button></div>`, { reading: true });
+      return;
+    }
+    const list = versions.map(v => {
+      const when = v.savedAt?.toDate ? v.savedAt.toDate().toLocaleString() : 'Unknown time';
+      const snap = v.snapshot || {};
+      const changed = diffFields(snap, entry).map(([,label]) => label);
+      return `<article class="version-item">
+        <div class="version-meta"><strong>${esc(snap.title || entry.title)}</strong><small class="muted">${esc(when)} · ${esc(snap.category || '')}</small></div>
+        <p class="version-changes">${changed.length ? `Changed vs current: ${esc(changed.join(', '))}` : 'Matches current version'}</p>
+        <p class="muted">${esc(plain(snap.concept).slice(0,140))}${plain(snap.concept).length > 140 ? '…' : ''}</p>
+        <div class="card-actions">
+          <button class="secondary" data-action="open-version" data-id="${esc(id)}" data-version="${esc(v.id)}">${icon('book')} Open</button>
+          <button class="secondary" data-action="restore-version" data-id="${esc(id)}" data-version="${esc(v.id)}">${icon('restore')} Restore</button>
+        </div>
+      </article>`;
+    }).join('');
+    showModal(`Version history: ${entry.title}`, `<div class="version-list">${list}</div>
+      <div class="form-actions"><button class="secondary" data-action="read" data-id="${esc(id)}">Back to entry</button></div>`, { reading: true });
+  } catch (error) {
+    showModal(`Version history: ${entry.title}`, `<p class="notice">${esc(errorMessage(error))}</p>`);
+  }
 }
 function confirmDelete(type,id,name) {
   modalAction = async () => {
     if (!requireConnection()) return;
-    await firebase.deleteDocument(state.services,type,id);
-    toast(type === 'learnings' ? 'Learning deleted.' : 'Category deleted.');
+    if (type === 'learnings') {
+      await firebase.moveToTrash(state.services,id);
+      toast('Moved to trash bin.');
+    } else {
+      await firebase.deleteDocument(state.services,type,id);
+      toast('Category deleted.');
+    }
   };
-  showModal(type === 'learnings' ? 'Delete learning?' : 'Delete category?',`<div class="dialog-form"><p>“${esc(name)}” will be permanently deleted.</p>
-    <div class="form-actions"><button class="secondary" data-action="close-modal">Cancel</button><button class="danger" data-action="confirm-delete">Delete</button></div></div>`);
+  const isLearning = type === 'learnings';
+  showModal(isLearning ? 'Move to trash bin?' : 'Delete category?',`<div class="dialog-form"><p>“${esc(name)}” ${isLearning ? 'will be moved to the trash bin. You can restore it later.' : 'will be permanently deleted.'}</p>
+    <div class="form-actions"><button class="secondary" data-action="close-modal">Cancel</button><button class="danger" data-action="confirm-delete">${isLearning ? 'Move to trash' : 'Delete'}</button></div></div>`);
 }
 function searchModal() {
   showModal('Quick search',`<div class="dialog-form"><input id="global-search" type="search" aria-label="Search your journal" placeholder="Search your learnings…" autofocus><div id="search-results" class="entry-list"></div></div>`);
@@ -284,6 +488,7 @@ function printEntry(id) {
   print.innerHTML = `<h1>${esc(e.title)}</h1><p>${esc(e.category)} · ${esc(prettyDate(e.date))}</p>
     <h2>Main Learning / Concept</h2>${cleanHTML(e.concept)}
     ${reflections.filter(([id]) => e[id]).map(([id,label]) => `<h2>${label}</h2><div style="white-space:pre-wrap">${richValue(e[id])}</div>`).join('')}
+    ${sourceDisplay(e.sources)}
     <p>Tags: ${esc((e.tags || []).join(', '))}</p>`;
   document.body.append(print); closeModal();
   const cleanup = () => { print.remove(); window.removeEventListener('afterprint',cleanup); };
@@ -326,6 +531,8 @@ function changeRoute() {
   if (state.dirty && !window.confirm('Discard your unsaved changes?')) {
     history.replaceState(null,'','#' + state.route); return;
   }
+  clearTimeout(draftTimer);
+  if (state.route === 'add' && state.dirty) clearDraft(state.editing);
   state.dirty = false;
   if (route !== 'add') state.editing = null;
   state.route = route;
@@ -347,19 +554,135 @@ async function runAction(button, fn) {
 document.addEventListener('click', async event => {
   const button = event.target.closest('[data-action]');
   if (!button) return;
-  const { action, id, name, date } = button.dataset;
+  const { action, id, name, date, version, month } = button.dataset;
   if (action === 'reload') { location.reload(); return; }
   if (action === 'close-modal') { closeModal(); return; }
   if (action === 'read') { readEntry(id); return; }
+  if (action === 'reading-mode') { openReadingMode(id); return; }
+  if (action === 'exit-reading') { closeReadingMode(); return; }
+  if (action === 'reading-smaller' || action === 'reading-larger' || action === 'reading-font') {
+    const overlay = $('#reading-overlay');
+    if (!overlay) return;
+    const prefs = readingPrefs();
+    if (action === 'reading-smaller') prefs.size = Math.max(14, prefs.size - 2);
+    if (action === 'reading-larger') prefs.size = Math.min(26, prefs.size + 2);
+    if (action === 'reading-font') {
+      prefs.serif = !prefs.serif;
+      button.textContent = prefs.serif ? 'Sans' : 'Serif';
+      button.setAttribute('aria-pressed', String(prefs.serif));
+      overlay.classList.toggle('serif', prefs.serif);
+    }
+    overlay.style.setProperty('--reading-size', `${prefs.size}px`);
+    saveReadingPrefs(prefs);
+    return;
+  }
+  if (action === 'history') { await showHistory(id); return; }
+  if (action === 'open-version') { await previewVersion(id, version); return; }
+  if (action === 'restore-version' && requireConnection()) {
+    await runAction(button, async () => {
+      const versions = await firebase.getVersions(state.services, id);
+      const match = versions.find(v => v.id === version);
+      if (!match || !match.snapshot) throw new Error('Version snapshot is no longer available.');
+      const s = match.snapshot;
+      const snapshot = {
+        title: s.title || '',
+        date: s.date || today(),
+        category: s.category || 'Miscellaneous',
+        concept: s.concept || '',
+        explanation: s.explanation || '',
+        example: s.example || '',
+        observation: s.observation || '',
+        takeaway: s.takeaway || '',
+        tags: Array.isArray(s.tags) ? s.tags : [],
+        ...(s.bookmark !== undefined ? { bookmark: Boolean(s.bookmark) } : {}),
+        ...(Array.isArray(s.sources) ? { sources: s.sources } : {})
+      };
+      await firebase.saveLearning(state.services, id, snapshot);
+      clearDraft(id);
+      toast('Version restored.');
+      readEntry(id);
+    });
+    return;
+  }
   if (action === 'pdf') { printEntry(id); return; }
   if (action === 'edit') {
     if (state.dirty && !window.confirm('Discard your unsaved changes?')) return;
     state.dirty = false; state.editing = id; closeModal(); go('add'); return;
   }
   if (action === 'cancel-edit') { go('learnings'); return; }
+  if (action === 'discard-draft') {
+    clearTimeout(draftTimer);
+    clearDraft(state.editing);
+    state.dirty = false;
+    addForm();
+    toast('Draft discarded.');
+    return;
+  }
+  if (action === 'add-source') {
+    const rows = $('#source-rows');
+    if (!rows) return;
+    if (rows.children.length >= 30) { toast('Use no more than 30 source references.', true); return; }
+    rows.insertAdjacentHTML('beforeend', sourceRow());
+    enhanceSelects(rows);
+    state.dirty = true;
+    scheduleDraft();
+    return;
+  }
+  if (action === 'remove-source') {
+    button.closest('.source-row')?.remove();
+    state.dirty = true;
+    scheduleDraft();
+    return;
+  }
   if (action === 'delete') {
     const entry = state.entries.find(e => e.id === id);
     if (entry) confirmDelete('learnings',id,entry.title); return;
+  }
+  if (action === 'restore-entry' && requireConnection()) {
+    await runAction(button, async () => {
+      await firebase.restoreLearning(state.services, id);
+      toast('Learning restored.');
+    });
+    return;
+  }
+  if (action === 'purge-entry') {
+    const entry = state.trash.find(e => e.id === id);
+    if (!entry) return;
+    modalAction = async () => {
+      if (!requireConnection()) return;
+      await firebase.purgeLearning(state.services, id);
+      toast('Learning permanently deleted.');
+    };
+    showModal('Delete forever?', `<div class="dialog-form"><p>“${esc(entry.title)}” and its version history will be permanently deleted. This cannot be undone.</p>
+      <div class="form-actions"><button class="secondary" data-action="close-modal">Cancel</button><button class="danger" data-action="confirm-delete">Delete forever</button></div></div>`);
+    return;
+  }
+  if (action === 'empty-trash') {
+    if (!state.trash.length) return;
+    modalAction = async () => {
+      if (!requireConnection()) return;
+      await Promise.all(state.trash.map(e => firebase.purgeLearning(state.services, e.id)));
+      toast('Trash bin emptied.');
+    };
+    showModal('Empty trash bin?', `<div class="dialog-form"><p>All ${state.trash.length} ${state.trash.length === 1 ? 'entry' : 'entries'} in the trash bin will be permanently deleted. This cannot be undone.</p>
+      <div class="form-actions"><button class="secondary" data-action="close-modal">Cancel</button><button class="danger" data-action="confirm-delete">Empty trash</button></div></div>`);
+    return;
+  }
+  if (action === 'heat-prev') { state.heatYear--; insights(); return; }
+  if (action === 'heat-next') { state.heatYear++; insights(); return; }
+  if (action === 'heat-day') {
+    const [y,m] = date.split('-').map(Number);
+    state.month = new Date(y,m-1,1);
+    state.selected = date;
+    go('calendar');
+    return;
+  }
+  if (action === 'heat-month') {
+    const [y,m] = month.split('-').map(Number);
+    state.month = new Date(y,m-1,1);
+    state.selected = `${month}-01`;
+    go('calendar');
+    return;
   }
   if (action === 'confirm-delete') {
     const fn = modalAction;
@@ -397,14 +720,14 @@ document.addEventListener('click', async event => {
   if (action === 'export') { exportJSON(); return; }
 });
 document.addEventListener('input', event => {
-  if (event.target.closest('#learning-form')) state.dirty = true;
+  if (event.target.closest('#learning-form')) { state.dirty = true; scheduleDraft(); }
   if (event.target.id === 'filter-search') { state.filters.search = event.target.value; renderResults(); }
   if (event.target.id === 'global-search') searchResults(event.target.value);
 });
 document.addEventListener('change', event => {
   const map = {'filter-category':'category','filter-date':'date','filter-tag':'tag','filter-sort':'sort'};
   if (map[event.target.id]) { state.filters[map[event.target.id]] = event.target.value; renderResults(); }
-  if (event.target.closest('#learning-form')) state.dirty = true;
+  if (event.target.closest('#learning-form')) { state.dirty = true; scheduleDraft(); }
 });
 document.addEventListener('submit', async event => {
   const form = event.target;
@@ -427,14 +750,27 @@ document.addEventListener('submit', async event => {
   if (Object.values(reflectionData).some(value => value.length > 20000)) {
     toast('Each reflection must be under 20,000 characters including formatting.',true); return;
   }
+  const rawSources = readSources();
+  if (rawSources.length > 30) { toast('Use no more than 30 source references.', true); return; }
+  const sources = [];
+  for (const s of rawSources) {
+    if (!s.title && !s.author && !s.url) continue;
+    if (!s.title) { toast('Add a title for each source reference.', true); return; }
+    if (s.url && !sourceURL(s.url)) { toast('Source links must be valid http or https URLs.', true); return; }
+    sources.push({ type: s.type || 'Book', title: s.title, author: s.author || '', url: s.url ? sourceURL(s.url) : '' });
+  }
   const data = {
     title:String(values.get('title')).trim(), date:values.get('date'), category:values.get('category'), concept,
     ...reflectionData,
+    sources,
     tags:[...new Set(String(values.get('tags') || '').split(',').map(t => t.trim()).filter(Boolean))]
   };
   if (data.tags.length > 100) { toast('Use no more than 100 tags.',true); return; }
   await runAction(button,async () => {
-    await firebase.saveDocument(state.services,'learnings',state.editing,data);
+    const editedId = state.editing;
+    await firebase.saveLearning(state.services,editedId,data);
+    clearTimeout(draftTimer);
+    clearDraft(editedId);
     state.dirty = false; state.editing = null; go('learnings'); toast('Learning saved.');
   });
 });
@@ -460,7 +796,7 @@ document.addEventListener('keydown',event => {
     event.preventDefault(); if (!event.repeat) toggleSidebar(); return;
   }
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); searchModal(); }
-  if (event.key === 'Escape') setMenu(false);
+  if (event.key === 'Escape') { closeReadingMode(); setMenu(false); }
 });
 modal.addEventListener('close',() => { modalAction = null; });
 window.addEventListener('beforeunload',event => { if (state.dirty) { event.preventDefault(); event.returnValue = ''; } });
@@ -493,7 +829,11 @@ async function startFirebase() {
       state.loading = false; state.loadError = 'Could not load the global journal. ' + errorMessage(error);
       if (state.route !== 'add') render(); else toast(state.loadError,true);
     };
-    unsubscribers.push(firebase.watchCollection(state.services,'learnings',items => { state.entries = items; update('learnings'); },failed));
+    unsubscribers.push(firebase.watchCollection(state.services,'learnings',items => {
+      state.entries = items.filter(item => !item.deletedAt);
+      state.trash = items.filter(item => item.deletedAt);
+      update('learnings');
+    },failed));
     unsubscribers.push(firebase.watchCollection(state.services,'categories',items => { state.custom = items; update('categories'); },failed));
   } catch (error) {
     state.loading = false; state.loadError = 'Could not connect to Firebase. ' + errorMessage(error);

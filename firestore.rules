@@ -1,10 +1,8 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function validLearning() {
-      let d = request.resource.data;
-      return d.keys().hasOnly(['title','date','category','concept','explanation','example','observation','takeaway','tags','bookmark','createdAt','updatedAt'])
-        && d.title is string && d.title.size() > 0 && d.title.size() <= 160
+    function validContent(d) {
+      return d.title is string && d.title.size() > 0 && d.title.size() <= 160
         && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && d.category is string && d.category.size() > 0 && d.category.size() <= 60
         && d.concept is string && d.concept.size() > 0 && d.concept.size() <= 100000
@@ -14,13 +12,29 @@ service cloud.firestore {
         && d.takeaway is string && d.takeaway.size() <= 20000
         && d.tags is list && d.tags.size() <= 100
         && (!('bookmark' in d) || d.bookmark is bool)
-        && d.createdAt is timestamp && d.updatedAt == request.time;
+        && (!('sources' in d) || (d.sources is list && d.sources.size() <= 30));
+    }
+    function validLearning() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['title','date','category','concept','explanation','example','observation','takeaway','tags','bookmark','sources','createdAt','updatedAt','deletedAt'])
+        && validContent(d) && d.createdAt is timestamp && d.updatedAt == request.time
+        && (!('deletedAt' in d) || d.deletedAt is timestamp);
     }
     // Shared journal. Anyone can read, create, edit or delete these documents.
     match /users/global/learnings/{id} {
-      allow read, delete: if true;
-      allow create: if validLearning() && request.resource.data.createdAt == request.time;
+      allow read: if true;
+      allow delete: if 'deletedAt' in resource.data;
+      allow create: if validLearning() && !('deletedAt' in request.resource.data) && request.resource.data.createdAt == request.time;
       allow update: if validLearning() && request.resource.data.createdAt == resource.data.createdAt;
+    }
+    match /users/global/versions/{id} {
+      allow read, delete: if true;
+      allow create: if request.resource.data.keys().hasOnly(['entryId','snapshot','savedAt'])
+        && request.resource.data.entryId is string && request.resource.data.entryId.size() > 0
+        && request.resource.data.snapshot is map
+        && request.resource.data.snapshot.keys().hasOnly(['title','date','category','concept','explanation','example','observation','takeaway','tags','bookmark','sources'])
+        && validContent(request.resource.data.snapshot) && request.resource.data.savedAt == request.time;
+      allow update: if false;
     }
     match /users/global/categories/{id} {
       allow read, delete: if true;
