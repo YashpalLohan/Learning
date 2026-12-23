@@ -12,7 +12,7 @@ const main = $('#main'), modal = $('#modal'), modalContent = $('#modal-content')
 const defaults = ['Cognitive Psychology','Social Psychology','Behavioral Psychology','Emotional Intelligence','Human Behavior','Personality Psychology','Mental Models','Relationships','Neuroscience','Self-Awareness','Decision Making','Miscellaneous'];
 const routes = [
   ['dashboard','Dashboard','home'], ['learnings','My Learnings','book'], ['add','Add Learning','pen'],
-  ['categories','Categories','layers'], ['calendar','Learning Calendar','calendar'], ['words','Word of the Day','word'], ['quotes','Quotes','quote'], ['insights','Insights','chart'], ['trash','Trash bin','trash']
+  ['categories','Categories','layers'], ['calendar','Learning Calendar','calendar'], ['words','Word of the Day','word'], ['quotes','Quotes','quote'], ['insights','Insights','chart'], ['trash','Trash bin','trash'], ['settings','Settings','settings']
 ];
 const state = {
   route: 'dashboard', services: null, entries: [], trash: [], custom: [], loading: firebase.configured, loadError: '',
@@ -34,10 +34,11 @@ function prettyDate(key, options = { month: 'short', day: 'numeric', year: 'nume
 function plain(value) { return new DOMParser().parseFromString(String(value || ''), 'text/html').body.textContent || ''; }
 function categories() { return [...defaults, ...state.custom.map(c => c.name).filter(n => typeof n === 'string')]; }
 function sorted(entries = state.entries, newest = true) {
-  return [...entries].sort((a,b) => (newest ? -1 : 1) * ((a.date || '').localeCompare(b.date || '') || (a.id || '').localeCompare(b.id || '')));
+  return [...entries].sort((a,b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || (newest ? -1 : 1) * ((a.date || '').localeCompare(b.date || '') || (a.id || '').localeCompare(b.id || '')));
 }
+function activityItems() { return [...state.entries, ...state.words, ...state.quotes]; }
 function streak() {
-  const days = new Set(state.entries.map(e => e.date));
+  const days = new Set(activityItems().map(e => e.date).filter(Boolean));
   let day = today(), count = 0;
   if (!days.has(day)) day = shiftDay(day, -1);
   while (days.has(day)) { count++; day = shiftDay(day, -1); }
@@ -97,11 +98,10 @@ function requireConnection() {
   return false;
 }
 function renderChrome() {
-  $('#navigation').innerHTML = routes.map(([id,label,ic]) => `<a class="nav-link ${state.route === id ? 'active' : ''}" href="#${id}" ${state.route === id ? 'aria-current="page"' : ''}>${icon(ic)}<span>${label}</span></a>`).join('');
+  const navLink = ([id,label,ic]) => `<a class="nav-link ${state.route === id ? 'active' : ''}" href="#${id}" ${state.route === id ? 'aria-current="page"' : ''}>${icon(ic)}<span>${label}</span></a>`;
+  $('#navigation').innerHTML = routes.filter(([id]) => !['settings','trash'].includes(id)).map(navLink).join('');
+  $('#utility-navigation').innerHTML = routes.filter(([id]) => id === 'settings').map(navLink).join('');
   $('#crumb').textContent = routes.find(r => r[0] === state.route)?.[1] || 'Dashboard';
-  $('#theme-toggle').innerHTML = `${icon('moon')}<span>Dark mode</span><span class="switch" aria-hidden="true"></span>`;
-  $('#theme-toggle').setAttribute('aria-pressed', String(document.documentElement.dataset.theme === 'dark'));
-  $('#account').innerHTML = `<div class="account-button"><span class="avatar">${icon('user')}</span><span class="account-text"><strong>Global journal</strong><small>${state.loadError ? 'Connection error' : state.loading ? 'Connecting…' : 'Public read &amp; write'}</small></span></div>`;
 }
 function stat(ic, value, label) {
   return `<div class="card stat"><span class="stat-icon">${icon(ic)}</span><div><div class="stat-value">${esc(value)}</div><div class="stat-label">${label}</div></div></div>`;
@@ -109,11 +109,14 @@ function stat(ic, value, label) {
 function empty(ic, title, detail, action = '') {
   return `<div class="empty"><span class="empty-icon">${icon(ic)}</span><h3>${esc(title)}</h3><p>${esc(detail)}</p>${action}</div>`;
 }
+function loadingState(label = 'Loading') {
+  return `<div class="loading-state" role="status" aria-label="${esc(label)}"><span class="loading-spinner" aria-hidden="true"></span><span class="sr-only">${esc(label)}</span></div>`;
+}
 function chart(days = 7) {
   const end = today();
   const data = Array.from({length: days}, (_,i) => {
     const key = shiftDay(end, i-days+1);
-    return { key, count: state.entries.filter(e => e.date === key).length };
+    return { key, count: activityItems().filter(e => e.date === key).length };
   });
   const max = Math.max(1, ...data.map(d => d.count));
   return `<div class="chart" role="img" aria-label="${esc(data.map(d => prettyDate(d.key) + ': ' + d.count).join(', '))}">${data.map(d => `<div class="chart-col" title="${esc(prettyDate(d.key))}: ${d.count}"><div class="bar-track"><span class="bar ${d.key === end ? 'today' : ''}" style="height:${d.count ? Math.max(5,d.count/max*92) : 0}%;${d.count ? '' : 'opacity:.35'}"></span></div><small>${esc(prettyDate(d.key,{weekday:'short'}))}</small></div>`).join('')}</div>`;
@@ -122,20 +125,30 @@ function row(entry) {
   return `<button class="entry-row" data-action="read" data-id="${esc(entry.id)}">${icon('file')}<span><strong>${esc(entry.title)}</strong><small>${esc(entry.category)} · ${esc(prettyDate(entry.date))}</small></span><span class="end">${icon('chevron')}</span></button>`;
 }
 function dashboard() {
-  const recent = [...state.entries].sort((a,b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0) || (b.date || '').localeCompare(a.date || '')).slice(0,3);
-  const weekCount = state.entries.filter(e => e.date >= shiftDay(today(),-6) && e.date <= today()).length;
-  main.innerHTML = `<section class="hero"><div class="hero-copy"><div class="eyebrow">${esc(prettyDate(today(),{weekday:'long',month:'long',day:'numeric'}).toUpperCase())}</div>
-    <h1>Welcome to Mindfield.</h1><p>Your personal space to explore psychology, capture insights, and connect ideas over time.</p>
-    <a class="primary" href="#add">${icon('plus')} Quick Add Learning</a></div>${mindArt()}</section>
+  const recent = [...state.entries].sort((a,b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0) || (b.date || '').localeCompare(a.date || '')).slice(0,3);
+  const recentWords = [...state.words].sort((a,b) => (b.date || '').localeCompare(a.date || '')).slice(0,2);
+  const recentQuotes = [...state.quotes].sort((a,b) => (b.date || '').localeCompare(a.date || '')).slice(0,2);
+  const weekCount = activityItems().filter(e => e.date >= shiftDay(today(),-6) && e.date <= today()).length;
+  main.innerHTML = `<div class="dashboard-page"><div class="dashboard-art" aria-hidden="true">${mindArt()}</div><div class="dashboard-content">
+    <div class="dashboard-head"><div><div class="eyebrow">${esc(prettyDate(today(),{weekday:'long',month:'long',day:'numeric'}).toUpperCase())}</div><h1>Your learning space</h1><p>Psychology learnings, vocabulary, and quotes in one place.</p></div><button class="primary" data-action="quick-add">${icon('plus')} Quick Add</button></div>
     <div class="section-heading"><div><h2>Journal overview</h2><p>A snapshot of your learning journey.</p></div></div>
-    <section class="stats" aria-label="Journal statistics">${stat('book',state.entries.length,'Total learnings')}${stat('flame',streak() + ' days','Learning streak')}${stat('layers',categories().length,'Categories')}</section>
+    <section class="stats dashboard-stats" aria-label="Journal statistics">${stat('book',state.entries.length,'Total learnings')}${stat('layers',categories().length,'Categories')}${stat('flame',streak() + ' days','Learning streak')}${stat('word',state.words.length,'Words collected')}${stat('quote',state.quotes.length,'Quotes saved')}</section>
     <div class="dashboard-grid">
       <section class="panel"><div class="panel-heading"><div><h2>Learning activity</h2><p>Your last seven days</p></div><span class="pill">7 days</span></div>
         ${chart()}<p class="chart-foot">${weekCount} ${weekCount === 1 ? 'learning' : 'learnings'} in the last seven days</p></section>
       <section class="panel"><div class="panel-heading"><div><h2>Recent learnings</h2><p>Latest journal entries</p></div><a class="text-link" href="#learnings">View all ${icon('arrow')}</a></div>
       ${recent.length ? `<div class="entry-list">${recent.map(row).join('')}</div>` : `<div class="empty recent-empty"><span class="empty-icon">${icon('book')}</span><h3>No entries yet</h3><p>Your recent learnings will appear here once you save your first entry.</p></div>`}</section>
-    </div>`;
-  if (state.loading) main.insertAdjacentHTML('afterbegin','<p class="notice" role="status">Loading your journal…</p>');
+    </div>
+    <div class="dashboard-grid dashboard-collections">
+      <section class="panel"><div class="panel-heading"><div><h2>Word of the Day</h2><p>${state.words.length} words collected</p></div><a class="text-link" href="#words">Open vocabulary ${icon('arrow')}</a></div>
+        ${recentWords.length ? `<div class="entry-list">${recentWords.map(w => `<button class="entry-row" data-action="read-word" data-id="${esc(w.id)}"><span class="pill">Word</span><span><strong>${esc(w.word)}</strong><small>${esc(prettyDate(w.date))} · ${esc(plain(richValue(w.meaning)).slice(0,100))}</small></span><span class="end">${icon('chevron')}</span></button>`).join('')}</div>` : empty('word','No words saved yet','Start building your psychology vocabulary.', '<a class="primary" href="#words">Explore words</a>')}
+      </section>
+      <section class="panel"><div class="panel-heading"><div><h2>Quotes</h2><p>${state.quotes.length} quotes saved</p></div><a class="text-link" href="#quotes">Open quotes ${icon('arrow')}</a></div>
+        ${recentQuotes.length ? `<div class="entry-list">${recentQuotes.map(q => `<button class="entry-row" data-action="read-quote" data-id="${esc(q.id)}"><span class="pill">Quote</span><span><strong>${esc(q.text.slice(0,100))}</strong><small>${esc(q.author || 'Anonymous')} · ${esc(prettyDate(q.date))}</small></span><span class="end">${icon('chevron')}</span></button>`).join('')}</div>` : empty('quote','No quotes saved yet','Keep a quote that means something to you.', '<a class="primary" href="#quotes">Explore quotes</a>')}
+      </section>
+    </div>
+    <div class="dashboard-footer"><span>${state.entries.length + state.words.length + state.quotes.length} items in your journal</span><a class="text-link" href="#insights">See your learning insights ${icon('arrow')}</a></div></div></div>`;
+  if (state.loading) main.insertAdjacentHTML('afterbegin',loadingState('Loading your journal'));
 }
 function heading(title, subtitle, action = '') {
   return `<div class="page-heading"><div><h1>${title}</h1><p>${subtitle}</p></div>${action}</div>`;
@@ -163,10 +176,11 @@ function matches(entry, query) {
   return [entry.title,entry.category,entry.concept,entry.explanation,entry.example,entry.observation,entry.takeaway,...(entry.tags || []),...(entry.sources || []).flatMap(s => [s.title,s.author,s.type])].map(plain).join(' ').toLowerCase().includes(query.trim().toLowerCase());
 }
 function learningCard(e) {
-  return `<article class="card learning-card"><div class="card-meta"><span class="pill">${esc(e.category)}</span><span class="muted">${esc(prettyDate(e.date))}</span></div>
+  return `<article class="card learning-card ${e.pinned ? 'is-pinned' : ''}"><div class="card-meta"><span class="pill">${esc(e.category)}</span>${e.pinned ? `<span class="pill pinned-pill">${icon('pin')} Pinned</span>` : ''}<span class="muted">${esc(prettyDate(e.date))}</span></div>
     <h2>${esc(e.title)}</h2><p>${esc(plain(e.concept).slice(0,180))}${plain(e.concept).length > 180 ? '…' : ''}</p>
     <div class="tags">${(e.tags || []).map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>
     <div class="card-actions"><button class="text-link" data-action="read" data-id="${esc(e.id)}">Read entry ${icon('arrow')}</button>
+    <button class="icon-button ${e.pinned ? 'active-pin' : ''}" data-action="pin" data-id="${esc(e.id)}" aria-label="${e.pinned ? 'Unpin learning' : 'Pin learning'}" aria-pressed="${Boolean(e.pinned)}" title="${e.pinned ? 'Unpin learning' : 'Pin learning'}">${icon('pin')}</button>
     <button class="icon-button" data-action="bookmark" data-id="${esc(e.id)}" aria-label="${e.bookmark ? 'Remove bookmark' : 'Bookmark entry'}" aria-pressed="${Boolean(e.bookmark)}">${icon('bookmark')}</button>
     <button class="icon-button" data-action="edit" data-id="${esc(e.id)}" aria-label="Edit entry">${icon('pen')}</button>
     <button class="icon-button" data-action="delete" data-id="${esc(e.id)}" aria-label="Delete entry">${icon('trash')}</button></div></article>`;
@@ -175,7 +189,7 @@ function renderResults() {
   if (!$('#results')) return;
   const f = state.filters;
   const entries = sorted(state.entries.filter(e => matches(e,f.search) && (!f.category || e.category === f.category) && (!f.date || e.date === f.date) && (!f.tag || (e.tags || []).includes(f.tag)) && (!f.saved || e.bookmark)), f.sort === 'new');
-  $('#results').innerHTML = state.loading ? '<p role="status">Loading your journal…</p>' : entries.length
+  $('#results').innerHTML = state.loading ? loadingState('Loading your journal') : entries.length
     ? `<div class="learning-grid">${entries.map(learningCard).join('')}</div>`
     : `<div class="panel">${empty('book',state.entries.length ? 'No matching learnings' : 'Your journal is empty',state.entries.length ? 'Try changing your filters.' : 'Record your first psychology learning to start your collection.',state.entries.length ? '' : '<a class="primary" href="#add">Add learning</a>')}</div>`;
 }
@@ -223,8 +237,10 @@ function addForm() {
   const draft = readDraft(state.editing);
   const e = { ...(state.entries.find(item => item.id === state.editing) || {}), ...(draft?.data || {}) };
   if (draft) state.dirty = true;
-  main.innerHTML = heading(state.editing ? 'Edit Learning' : 'Add Learning','Capture a concept, an example, and your own reflections.') +
-    `<div class="draft-status" id="draft-status" role="status">${draft ? 'Draft restored from this browser.' : 'Drafts save automatically in this browser.'}
+  main.innerHTML = heading(state.editing ? 'Edit Learning' : 'Add Learning','Capture a concept, an example, and your own reflections.',
+    `<div class="heading-actions"><button type="button" class="secondary" data-action="cancel-edit" aria-label="Close learning form">${icon('close')} Close</button>
+    <button class="primary" type="submit" form="learning-form">${icon('check')} ${state.editing ? 'Save changes' : 'Save learning'}</button></div>`) +
+    `<div class="draft-status" id="draft-status" role="status">${draft ? 'Draft restored from this browser.' : ''}
       ${draft ? '<button type="button" class="text-link" data-action="discard-draft">Discard draft</button>' : ''}</div>` +
     `<form id="learning-form" class="panel form-panel">
       <div class="form-grid">
@@ -237,8 +253,7 @@ function addForm() {
       ${editorField('concept','Main Learning / Concept',cleanHTML(e.concept),true)}
       ${reflections.map(([id,label]) => editorField(id,label,richValue(e[id]))).join('')}
       ${sourceEditor(e.sources)}
-      </div><div class="form-actions"><button type="button" class="secondary" data-action="cancel-edit">Cancel</button>
-      <button class="primary" type="submit">${icon('check')} Save learning</button></div></form>`;
+      </div></form>`;
   enhanceSelects(main);
   $('#concept').setAttribute('aria-required','true');
   main.querySelectorAll('.editor').forEach(editor => attachEditor(editor, { showModal, closeModal, notify:toast }));
@@ -260,8 +275,10 @@ function calendarView() {
   const first = new Date(year,month,1), length = new Date(year,month+1,0).getDate();
   const monthPrefix = dateKey(first).slice(0,7);
   const selectedEntries = sorted(state.entries.filter(e => e.date === state.selected));
-  const monthlyCount = state.entries.filter(e => e.date?.startsWith(monthPrefix)).length;
-  const marked = new Set(state.entries.map(e => e.date));
+  const selectedWords = state.words.filter(e => e.date === state.selected);
+  const selectedQuotes = state.quotes.filter(e => e.date === state.selected);
+  const monthlyCount = state.entries.filter(e => e.date?.startsWith(monthPrefix)).length + state.words.filter(e => e.date?.startsWith(monthPrefix)).length + state.quotes.filter(e => e.date?.startsWith(monthPrefix)).length;
+  const marked = new Set([...state.entries,...state.words,...state.quotes].map(e => e.date));
   const days = Array.from({length:length}, (_,i) => {
     const key = dateKey(new Date(year,month,i+1));
     return `<button class="day ${marked.has(key) ? 'has-entry' : ''} ${state.selected === key ? 'selected' : ''} ${today() === key ? 'today' : ''}" data-action="select-day" data-date="${key}" aria-label="${esc(prettyDate(key))}${marked.has(key) ? ', has learnings' : ''}" aria-pressed="${state.selected === key}">${i+1}</button>`;
@@ -271,7 +288,10 @@ function calendarView() {
       <div class="card-actions"><button class="icon-button" data-action="prev-month" aria-label="Previous month">${icon('left')}</button><button class="icon-button" data-action="next-month" aria-label="Next month">${icon('chevron')}</button></div></div>
       <div class="calendar-grid">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d => `<div class="weekday">${d}</div>`).join('')}${'<span></span>'.repeat(first.getDay())}${days}</div></section>
       <section class="panel"><div class="panel-heading"><div><h2>${esc(prettyDate(state.selected))}</h2><p>Selected day</p></div></div>
-      ${selectedEntries.length ? `<div class="entry-list">${selectedEntries.map(row).join('')}</div>` : empty('calendar','No learnings on this day','Choose a highlighted date to revisit its entries.')}</section></div>`;
+      ${selectedEntries.length ? `<div class="entry-list">${selectedEntries.map(row).join('')}</div>` : ''}
+      ${selectedWords.length ? `<h3 class="calendar-type-heading">Words</h3><div class="entry-list">${selectedWords.map(w => `<button class="entry-row" data-action="read-word" data-id="${esc(w.id)}"><span class="pill">Word</span><span><strong>${esc(w.word)}</strong><small>${esc(plain(richValue(w.meaning)).slice(0,120))}</small></span></button>`).join('')}</div>` : ''}
+      ${selectedQuotes.length ? `<h3 class="calendar-type-heading">Quotes</h3><div class="entry-list">${selectedQuotes.map(q => `<button class="entry-row" data-action="read-quote" data-id="${esc(q.id)}"><span class="pill">Quote</span><span><strong>${esc(q.text.slice(0,100))}</strong><small>${esc(q.author || 'Anonymous')}</small></span></button>`).join('')}</div>` : ''}
+      ${selectedEntries.length || selectedWords.length || selectedQuotes.length ? '' : empty('calendar','No entries on this day','Choose a highlighted date to revisit your journal.')}</section></div>`;
 }
 function distribution() {
   const data = counts(state.entries,'category'), max = Math.max(1,...data.map(d => d[1]));
@@ -279,20 +299,39 @@ function distribution() {
 }
 function insights() {
   const most = counts(state.entries,'category')[0]?.[0] || '—';
-  const month = state.entries.filter(e => e.date?.startsWith(today().slice(0,7))).length;
+  const month = activityItems().filter(e => e.date?.startsWith(today().slice(0,7))).length;
   main.innerHTML = heading('Insights','A clear view of your learning habits.',
     `<button class="secondary" data-action="export">${icon('download')} Export JSON</button>`) +
-    `<section class="stats">${stat('book',state.entries.length,'Total learnings')}${stat('flame',streak() + ' days','Current streak')}${stat('calendar',month,'This month')}</section>
+    `<section class="stats dashboard-stats">${stat('book',state.entries.length,'Total learnings')}${stat('flame',streak() + ' days','Current streak')}${stat('calendar',month,'Items this month')}${stat('word',state.words.length,'Words collected')}${stat('quote',state.quotes.length,'Quotes saved')}</section>
       <div class="dashboard-grid"><section class="panel"><div class="panel-heading"><div><h2>Weekly activity</h2><p>Last seven days</p></div></div>${chart()}</section>
-      <section class="panel"><div class="panel-heading"><div><h2>Most studied</h2><p>Your leading category</p></div></div><h3>${esc(most)}</h3></section></div>
-      ${yearlyHeatmap(state.entries, state.heatYear)}
+      <section class="panel"><div class="panel-heading"><div><h2>Most studied</h2><p>Your leading learning category</p></div></div><h3>${esc(most)}</h3><p class="chart-foot">Across ${categories().length} available categories</p></section></div>
+      ${yearlyHeatmap(activityItems(), state.heatYear)}
       <section class="panel" style="margin-top:22px"><div class="panel-heading"><div><h2>Category distribution</h2><p>Learnings by topic</p></div></div>${distribution()}</section>`;
+}
+function settingsView() {
+  const dark = document.documentElement.dataset.theme === 'dark';
+  main.innerHTML = heading('Settings','Personalize your Mindfield workspace.') +
+    `<div class="settings-grid">
+      <section class="panel settings-card"><span class="settings-icon">${icon('moon')}</span>
+        <div class="settings-copy"><h2>Appearance</h2><p>Choose the look that feels comfortable for your journal.</p></div>
+        <button class="theme-setting" id="theme-toggle" type="button" role="switch" aria-checked="${dark}">
+          <span>${dark ? 'Dark mode' : 'Light mode'}</span><span class="switch" aria-hidden="true"></span></button>
+      </section>
+      <section class="panel settings-card"><span class="settings-icon">${icon('user')}</span>
+        <div class="settings-copy"><h2>Global journal</h2><p>Shared access for everyone using this journal.</p></div>
+        <span class="pill settings-status">${state.loadError ? 'Connection error' : state.loading ? 'Connecting…' : 'Public read & write'}</span>
+      </section>
+      <section class="panel settings-card"><span class="settings-icon">${icon('trash')}</span>
+        <div class="settings-copy"><h2>Trash bin</h2><p>Restore deleted learnings or remove them permanently.</p></div>
+        <a class="secondary" href="#trash">Open trash bin ${icon('arrow')}</a>
+      </section>
+    </div>`;
 }
 function trashView() {
   const items = [...state.trash].sort((a,b) => (b.deletedAt?.seconds || 0) - (a.deletedAt?.seconds || 0));
   main.innerHTML = heading('Trash bin','Recover deleted learnings or remove them permanently.',
     items.length ? `<button class="danger" data-action="empty-trash">${icon('trash')} Empty trash</button>` : '') +
-    (state.loading ? '<p role="status">Loading trash bin…</p>' : items.length
+    (state.loading ? loadingState('Loading trash bin') : items.length
       ? `<div class="learning-grid">${items.map(e => `<article class="card learning-card trash-card">
           <div class="card-meta"><span class="pill">${esc(e.category)}</span><span class="muted">Deleted ${esc(e.deletedAt?.toDate ? e.deletedAt.toDate().toLocaleDateString() : prettyDate(e.date))}</span></div>
           <h2>${esc(e.title)}</h2><p>${esc(plain(e.concept).slice(0,140))}${plain(e.concept).length > 140 ? '…' : ''}</p>
@@ -307,8 +346,9 @@ function wordView() {
   const selected = state.words.find(w => w.id === state.editingWord || w.date === state.wordDate);
   const item = state.editingWord ? selected : null;
   const recent = [...state.words].sort((a,b) => (b.date || '').localeCompare(a.date || ''));
-  main.innerHTML = heading('Word of the Day','Build your psychology vocabulary, one word at a time.') +
-    `<div class="word-layout"><section class="panel word-form-panel">
+  const showForm = Boolean(state.editingWord || state.addingWord);
+  main.innerHTML = heading('Word of the Day','Build your psychology vocabulary, one word at a time.',showForm ? `<button class="secondary" data-action="close-word-form">${icon('close')} Close form</button>` : `<button class="primary" data-action="add-word">${icon('plus')} Add word</button>`) +
+    `${showForm ? '<div class="word-layout"><section class="panel word-form-panel">' : '<section class="panel">'}${showForm ? `
       <div class="panel-heading"><div><h2>${item ? 'Edit word' : 'Add a word'}</h2><p>Save a word and the context that makes it memorable.</p></div>
       ${state.words.some(w => w.date === state.wordDate && w.id !== item?.id) ? '<span class="pill">A word is already set for this date</span>' : ''}</div>
       <form id="word-form" class="word-form">
@@ -317,20 +357,20 @@ function wordView() {
           ${field('word-date','Date',`<input id="word-date" type="date" required value="${esc(item?.date || state.wordDate)}">`)}
         </div>
         ${wordFields.map(([id,label]) => editorField('word-'+id,label,richValue(item?.[id]))).join('')}
-        <div class="form-actions">${item ? '<button type="button" class="secondary" data-action="cancel-word-edit">Cancel edit</button>' : ''}
+        <div class="form-actions">
           <button class="primary" type="submit">${icon('check')} ${item ? 'Update word' : 'Save word'}</button></div>
-      </form>
-    </section><aside class="word-history"><section class="panel"><div class="panel-heading"><div><h2>Vocabulary history</h2><p>${recent.length} saved ${recent.length === 1 ? 'word' : 'words'}</p></div></div>
+      </form></section><aside class="word-history"><section class="panel"><div class="panel-heading"><div><h2>Vocabulary history</h2><p>${recent.length} saved ${recent.length === 1 ? 'word' : 'words'}</p></div></div>` : '<div class="panel-heading"><div><h2>Vocabulary history</h2><p>Your saved words.</p></div></div>'}
       ${recent.length ? `<div class="word-history-list">${recent.map(w => `<article class="word-history-row"><button class="word-history-open" data-action="read-word" data-id="${esc(w.id)}"><span class="word-date">${esc(prettyDate(w.date,{month:'short',day:'numeric'}))}</span><span class="word-history-copy"><strong>${esc(w.word)}</strong><span class="muted">${esc(plain(richValue(w.meaning)).slice(0,100))}</span></span></button>
         <div class="card-actions"><button class="icon-button" data-action="edit-word" data-id="${esc(w.id)}" aria-label="Edit ${esc(w.word)}">${icon('pen')}</button><button class="icon-button" data-action="delete-word" data-id="${esc(w.id)}" aria-label="Delete ${esc(w.word)}">${icon('trash')}</button></div></article>`).join('')}</div>` : empty('word','No words yet','Add the first word to start your vocabulary.') }
-    </section></aside></div>`;
-  main.querySelectorAll('.editor').forEach(editor => attachEditor(editor,{showModal,closeModal,notify:toast}));
+    </section>${showForm ? '</aside></div>' : ''}`;
+  if (showForm) main.querySelectorAll('.editor').forEach(editor => attachEditor(editor,{showModal,closeModal,notify:toast}));
 }
 function quoteView() {
   const item = state.quotes.find(q => q.id === state.editingQuote);
   const recent = [...state.quotes].sort((a,b) => (b.date || '').localeCompare(a.date || ''));
-  main.innerHTML = heading('Quotes','Collect words that stay with you.') +
-    `<div class="word-layout"><section class="panel word-form-panel"><div class="panel-heading"><div><h2>${item ? 'Edit quote' : 'Add a quote'}</h2><p>Keep a meaningful quote and where it came from.</p></div></div>
+  const showForm = Boolean(state.editingQuote || state.addingQuote);
+  main.innerHTML = heading('Quotes','Collect words that stay with you.',showForm ? `<button class="secondary" data-action="close-quote-form">${icon('close')} Close form</button>` : `<button class="primary" data-action="add-quote">${icon('plus')} Add quote</button>`) +
+    `${showForm ? '<div class="word-layout"><section class="panel word-form-panel"><div class="panel-heading"><div><h2>' + (item ? 'Edit quote' : 'Add a quote') + '</h2><p>Keep a meaningful quote and where it came from.</p></div></div>' : '<section class="panel"><div class="panel-heading"><div><h2>Saved quotes</h2><p>Your quote collection.</p></div></div>'}${showForm ? `
       <form id="quote-form" class="word-form">
         ${field('quote-text','Quote',`<textarea id="quote-text" maxlength="5000" rows="5" required placeholder="Write the quote…">${esc(item?.text || '')}</textarea>`,true)}
         <div class="word-top">
@@ -339,14 +379,17 @@ function quoteView() {
         </div>
         ${field('quote-source','Source',`<input id="quote-source" maxlength="300" placeholder="Book, article, conversation…" value="${esc(item?.source || '')}">`,true)}
         ${field('quote-tags','Tags',`<input id="quote-tags" maxlength="500" placeholder="e.g. resilience, learning" value="${esc((item?.tags || []).join(', '))}">`,true)}
-        <div class="form-actions">${item ? '<button type="button" class="secondary" data-action="cancel-quote-edit">Cancel edit</button>' : ''}
+        <div class="form-actions">
           <button class="primary" type="submit">${icon('check')} ${item ? 'Update quote' : 'Save quote'}</button></div>
-      </form></section>
-      <aside class="word-history"><section class="panel"><div class="panel-heading"><div><h2>Saved quotes</h2><p>${recent.length} ${recent.length === 1 ? 'quote' : 'quotes'}</p></div></div>
+      </form></section><aside class="word-history"><section class="panel"><div class="panel-heading"><div><h2>Saved quotes</h2><p>${recent.length} ${recent.length === 1 ? 'quote' : 'quotes'}</p></div></div>` : ''}
       ${recent.length ? `<div class="word-history-list">${recent.map(q => `<article class="word-history-row"><button class="word-history-open quote-history-open" data-action="read-quote" data-id="${esc(q.id)}"><span class="word-date">${esc(prettyDate(q.date,{month:'short',day:'numeric'}))}</span><span class="word-history-copy"><strong>${esc(q.text)}</strong><span class="muted">${esc([q.author || 'Anonymous',q.source].filter(Boolean).join(' · '))}</span></span></button>
-        <div class="card-actions"><button class="icon-button" data-action="edit-quote" data-id="${esc(q.id)}" aria-label="Edit quote">${icon('pen')}</button><button class="icon-button" data-action="delete-quote" data-id="${esc(q.id)}" aria-label="Delete quote">${icon('trash')}</button></div></article>`).join('')}</div>` : empty('quote','No quotes saved','Add a quote to start your collection.')}</section></aside></div>`;
+        <div class="card-actions"><button class="icon-button" data-action="edit-quote" data-id="${esc(q.id)}" aria-label="Edit quote">${icon('pen')}</button><button class="icon-button" data-action="delete-quote" data-id="${esc(q.id)}" aria-label="Delete quote">${icon('trash')}</button></div></article>`).join('')}</div>` : empty('quote','No quotes saved','Add a quote to start your collection.')}${showForm ? '</section></aside></div>' : '</section>'}`;
 }
 function render() {
+  const isLoading = state.loading && !state.loadError;
+  document.body.classList.toggle('app-loading',isLoading);
+  const loadingScreen = $('#loading-screen');
+  if (loadingScreen) loadingScreen.hidden = !isLoading;
   renderChrome();
   if (state.route === 'dashboard') dashboard();
   if (state.route === 'learnings') learnings();
@@ -354,6 +397,7 @@ function render() {
   if (state.route === 'categories') categoryView();
   if (state.route === 'calendar') calendarView();
   if (state.route === 'insights') insights();
+  if (state.route === 'settings') settingsView();
   if (state.route === 'trash') trashView();
   if (state.route === 'words') wordView();
   if (state.route === 'quotes') quoteView();
@@ -369,10 +413,11 @@ function readEntry(id) {
   const content = `<div class="card-meta"><span class="pill">${esc(e.category)}</span><span class="muted">${esc(prettyDate(e.date))}</span></div>
     ${entrySectionsHTML(e)}
     <div class="tags" style="margin-top:18px">${(e.tags || []).map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>
-    <div class="form-actions">
+    <div class="reading-actions">
     <button class="secondary" data-action="reading-mode" data-id="${esc(id)}">${icon('expand')} Reading mode</button>
     <button class="secondary" data-action="history" data-id="${esc(id)}">${icon('history')} History</button>
     <button class="secondary" data-action="pdf" data-id="${esc(id)}">${icon('download')} Save as PDF</button>
+    <button class="secondary ${e.pinned ? 'active-pin' : ''}" data-action="pin" data-id="${esc(id)}" aria-pressed="${Boolean(e.pinned)}">${icon('pin')} ${e.pinned ? 'Unpin' : 'Pin'}</button>
     <button class="primary" data-action="edit" data-id="${esc(id)}">${icon('pen')} Edit</button></div>`;
   showModal(e.title,content,{reading:true});
 }
@@ -385,18 +430,20 @@ function readingPrefs() {
 function saveReadingPrefs(prefs) {
   try { localStorage.setItem('mindfield-reading-prefs', JSON.stringify(prefs)); } catch {}
 }
-function closeReadingMode() {
+function closeReadingMode(showDetails = true) {
   const overlay = $('#reading-overlay');
   if (!overlay) return;
+  const id = overlay.dataset.entryId;
   overlay.remove();
   document.body.classList.remove('in-reading-mode');
   $('#app').removeAttribute('aria-hidden');
+  if (showDetails && id) readEntry(id);
 }
 function openReadingMode(id) {
   const e = state.entries.find(item => item.id === id);
   if (!e) return;
   closeModal();
-  closeReadingMode();
+  closeReadingMode(false);
   const prefs = readingPrefs();
   const overlay = document.createElement('div');
   overlay.id = 'reading-overlay';
@@ -404,6 +451,7 @@ function openReadingMode(id) {
   overlay.setAttribute('role', 'dialog');
   overlay.setAttribute('aria-modal', 'true');
   overlay.setAttribute('aria-labelledby', 'reading-title');
+  overlay.dataset.entryId = id;
   overlay.style.setProperty('--reading-size', `${prefs.size}px`);
   overlay.innerHTML = `<header class="reading-bar">
       <button type="button" class="secondary" data-action="exit-reading">${icon('left')} Exit reading mode</button>
@@ -536,8 +584,13 @@ function searchModal() {
 function searchResults(query) {
   const result = $('#search-results');
   if (!result) return;
-  const list = sorted(state.entries.filter(e => matches(e,query))).slice(0,8);
-  result.innerHTML = list.length ? list.map(row).join('') : '<p class="muted">No learnings found.</p>';
+  const term = query.trim().toLowerCase();
+  const learningsFound = sorted(state.entries.filter(e => matches(e,query))).slice(0,8);
+  const wordsFound = state.words.filter(w => [w.word,w.meaning,w.notes].some(v => plain(richValue(v)).toLowerCase().includes(term))).slice(0,6);
+  const quotesFound = state.quotes.filter(q => [q.text,q.author,q.source,...(q.tags || [])].join(' ').toLowerCase().includes(term)).slice(0,6);
+  result.innerHTML = learningsFound.length || wordsFound.length || quotesFound.length
+    ? [...learningsFound.map(row),...wordsFound.map(w => `<button class="entry-row" data-action="read-word" data-id="${esc(w.id)}"><span class="pill">Word</span><span><strong>${esc(w.word)}</strong><small>${esc(prettyDate(w.date))}</small></span></button>`),...quotesFound.map(q => `<button class="entry-row" data-action="read-quote" data-id="${esc(q.id)}"><span class="pill">Quote</span><span><strong>${esc(q.text.slice(0,100))}</strong><small>${esc(q.author || 'Anonymous')}</small></span></button>`)].join('')
+    : '<p class="muted">No journal entries, words, or quotes found.</p>';
 }
 function exportJSON() {
   if (!requireConnection()) return;
@@ -595,17 +648,11 @@ async function changeRoute() {
   const next = location.hash.slice(1);
   const route = routes.some(r => r[0] === next) ? next : 'dashboard';
   if (route === state.route) { setMenu(false); return; }
-  if (state.dirty && !await askPopup({ title:'Leave this draft?', message:'Your changes will be saved in this browser so you can continue later.', confirm:'Leave page' })) {
-    history.replaceState(null,'','#' + state.route); return;
-  }
   clearTimeout(draftTimer);
   if (state.route === 'add' && state.dirty) {
     const data = formDraftData();
     if (data && !writeDraft(state.editing,data)) {
       toast('Could not save the draft in this browser.',true);
-      if (!await askPopup({ title:'Leave without saving?', message:'This browser could not save the draft. Your current changes will be lost.', confirm:'Leave anyway', danger:true })) {
-        history.replaceState(null,'','#' + state.route); return;
-      }
     }
   }
   state.dirty = false;
@@ -634,22 +681,46 @@ document.addEventListener('click', async event => {
   if (action === 'popup-confirm') { closePopup(true); return; }
   if (action === 'reload') { location.reload(); return; }
   if (action === 'close-modal') { closeModal(); return; }
+  if (action === 'quick-add') {
+    showModal('What would you like to add?',`<p class="muted quick-add-intro">Choose what you want to save in your journal.</p><div class="quick-add-options">
+      <button class="quick-add-choice" data-action="quick-add-choice" data-kind="learning">${icon('book')}<span><strong>Learning</strong><small>Capture a psychology concept</small></span>${icon('arrow')}</button>
+      <button class="quick-add-choice" data-action="quick-add-choice" data-kind="word">${icon('word')}<span><strong>Word of the Day</strong><small>Save a new vocabulary word</small></span>${icon('arrow')}</button>
+      <button class="quick-add-choice" data-action="quick-add-choice" data-kind="quote">${icon('quote')}<span><strong>Quote</strong><small>Keep a meaningful quote</small></span>${icon('arrow')}</button>
+    </div>`); return;
+  }
+  if (action === 'quick-add-choice') {
+    const kind = button.dataset.kind;
+    closeModal();
+    if (kind === 'word') { state.addingWord = true; state.editingWord = null; go('words'); }
+    else if (kind === 'quote') { state.addingQuote = true; state.editingQuote = null; go('quotes'); }
+    else go('add');
+    return;
+  }
+  if (action === 'add-word') { state.addingWord = true; state.editingWord = null; wordView(); return; }
+  if (action === 'add-quote') { state.addingQuote = true; state.editingQuote = null; quoteView(); return; }
+  if (action === 'close-word-form' || action === 'cancel-word-edit') {
+    state.addingWord = false; state.editingWord = null; state.wordDirty = false; wordView(); return;
+  }
+  if (action === 'close-quote-form' || action === 'cancel-quote-edit') {
+    state.addingQuote = false; state.editingQuote = null; quoteView(); return;
+  }
   if (action === 'read-word') {
     const w = state.words.find(item => item.id === id);
-    if (w) showModal(w.word,`<div class="card-meta"><span class="pill">Word of the Day</span><span class="muted">${esc(prettyDate(w.date))}</span></div>
+    if (w) showModal(w.word,`<div class="reading-actions"><button class="primary" data-action="edit-word" data-id="${esc(w.id)}">${icon('pen')} Edit word</button></div>
+      <div class="card-meta"><span class="pill">Word of the Day</span><span class="muted">${esc(prettyDate(w.date))}</span></div>
       ${wordFields.filter(([key]) => w[key]).map(([key,label]) => `<section class="reading-section"><h3>${label}</h3><div>${richValue(w[key])}</div></section>`).join('')}
-      <div class="form-actions"><button class="primary" data-action="edit-word" data-id="${esc(w.id)}">${icon('pen')} Edit word</button></div>`,{reading:true});
+      `,{reading:true});
     return;
   }
   if (action === 'read-quote') {
     const q = state.quotes.find(item => item.id === id);
-    if (q) showModal('Saved quote',`<blockquote class="quote-reading">“${esc(q.text)}”</blockquote>
+    if (q) showModal('Saved quote',`<div class="reading-actions"><button class="primary" data-action="edit-quote" data-id="${esc(id)}">${icon('pen')} Edit quote</button></div>
+      <blockquote class="quote-reading">“${esc(q.text)}”</blockquote>
       <p class="muted">${esc([q.author || 'Anonymous',q.source,prettyDate(q.date)].filter(Boolean).join(' · '))}</p>
-      <div class="tags" style="margin-top:16px">${(q.tags || []).map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>
-      <div class="form-actions"><button class="primary" data-action="edit-quote" data-id="${esc(id)}">${icon('pen')} Edit quote</button></div>`,{reading:true});
+      <div class="tags" style="margin-top:16px">${(q.tags || []).map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>`,{reading:true});
     return;
   }
-  if (action === 'edit-quote') { state.editingQuote = id; closeModal(); quoteView(); return; }
+  if (action === 'edit-quote') { state.editingQuote = id; state.addingQuote = false; closeModal(); quoteView(); return; }
   if (action === 'cancel-quote-edit') { state.editingQuote = null; quoteView(); return; }
   if (action === 'delete-quote') {
     const q = state.quotes.find(item => item.id === id);
@@ -659,9 +730,8 @@ document.addEventListener('click', async event => {
     return;
   }
   if (action === 'edit-word') {
-    state.editingWord = id; state.wordDirty = false; closeModal(); wordView(); return;
+    state.editingWord = id; state.addingWord = false; state.wordDirty = false; closeModal(); wordView(); return;
   }
-  if (action === 'cancel-word-edit') { state.editingWord = null; state.wordDirty = false; wordView(); return; }
   if (action === 'delete-word') {
     const word = state.words.find(w => w.id === id);
     if (!word) return;
@@ -673,7 +743,7 @@ document.addEventListener('click', async event => {
       <div class="form-actions"><button class="secondary" data-action="close-modal">Cancel</button><button class="danger" data-action="confirm-delete">Delete word</button></div></div>`);
     return;
   }
-  if (action === 'read') { readEntry(id); return; }
+  if (action === 'read') { openReadingMode(id); return; }
   if (action === 'reading-mode') { openReadingMode(id); return; }
   if (action === 'exit-reading') { closeReadingMode(); return; }
   if (action === 'reading-smaller' || action === 'reading-larger' || action === 'reading-font') {
@@ -804,6 +874,15 @@ document.addEventListener('click', async event => {
     const fn = modalAction;
     if (fn) await runAction(button,async () => { await fn(); closeModal(); if (state.route === 'words') wordView(); if (state.route === 'quotes') quoteView(); }); return;
   }
+  if (action === 'pin' && requireConnection()) {
+    const entry = state.entries.find(e => e.id === id);
+    if (entry) await runAction(button,async () => {
+      await firebase.saveDocument(state.services,'learnings',id,{pinned:!entry.pinned});
+      toast(entry.pinned ? 'Learning unpinned.' : 'Learning pinned.');
+      if (modal.open) readEntry(id);
+    });
+    return;
+  }
   if (action === 'bookmark' && requireConnection()) {
     const entry = state.entries.find(e => e.id === id);
     if (entry) await runAction(button,async () => {
@@ -928,11 +1007,13 @@ if (!/Mac|iPhone|iPad/i.test(navigator.platform)) $('#quick-search kbd').textCon
 $('#mobile-search').innerHTML = icon('search');
 $('#quick-search').addEventListener('click',searchModal);
 $('#mobile-search').addEventListener('click',searchModal);
-$('#theme-toggle').addEventListener('click',() => {
-  const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-  document.documentElement.dataset.theme = theme;
-  try { localStorage.setItem('mindfield-theme',theme); } catch {}
-  renderChrome();
+document.addEventListener('click', event => {
+  if (event.target.closest('#theme-toggle')) {
+    const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem('mindfield-theme',theme); } catch {}
+    settingsView();
+  }
 });
 document.addEventListener('keydown',event => {
   if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 's' && !event.altKey && !event.metaKey) {
@@ -948,7 +1029,6 @@ window.addEventListener('beforeunload',event => {
       const data = formDraftData();
       if (data) writeDraft(state.editing,data);
     }
-    event.preventDefault(); event.returnValue = '';
   }
 });
 window.addEventListener('hashchange',changeRoute);
@@ -961,10 +1041,14 @@ async function startFirebase() {
   state.loading = true;
   try {
     state.services = await firebase.connect();
-    const received = new Set();
     const update = name => {
-      received.add(name);
-      if (received.size >= 2) state.loading = false;
+      // Release the full-screen loader as soon as Firestore delivers the first
+      // collection snapshot; the other listeners continue filling in live.
+      state.loading = false;
+      const isLoading = state.loading && !state.loadError;
+      document.body.classList.toggle('app-loading',isLoading);
+      const loadingScreen = $('#loading-screen');
+      if (loadingScreen) loadingScreen.hidden = !isLoading;
       // Keep an open writing form intact during live updates.
       if (state.route !== 'add') render();
       else {
@@ -988,11 +1072,11 @@ async function startFirebase() {
     unsubscribers.push(firebase.watchCollection(state.services,'categories',items => { state.custom = items; update('categories'); },failed));
     unsubscribers.push(firebase.watchCollection(state.services,'words',items => {
       state.words = items;
-      if (state.route === 'words' && !state.wordDirty) wordView();
+      update('words');
     },failed));
     unsubscribers.push(firebase.watchCollection(state.services,'quotes',items => {
       state.quotes = items;
-      if (state.route === 'quotes') quoteView();
+      update('quotes');
     },failed));
   } catch (error) {
     state.loading = false; state.loadError = 'Could not connect to Firebase. ' + errorMessage(error);

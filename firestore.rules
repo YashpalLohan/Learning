@@ -12,11 +12,12 @@ service cloud.firestore {
         && d.takeaway is string && d.takeaway.size() <= 20000
         && d.tags is list && d.tags.size() <= 100
         && (!('bookmark' in d) || d.bookmark is bool)
+        && (!('pinned' in d) || d.pinned is bool)
         && (!('sources' in d) || (d.sources is list && d.sources.size() <= 30));
     }
     function validLearning() {
       let d = request.resource.data;
-      return d.keys().hasOnly(['title','date','category','concept','explanation','example','observation','takeaway','tags','bookmark','sources','createdAt','updatedAt','deletedAt'])
+      return d.keys().hasOnly(['title','date','category','concept','explanation','example','observation','takeaway','tags','bookmark','pinned','sources','createdAt','updatedAt','deletedAt'])
         && validContent(d) && d.createdAt is timestamp && d.updatedAt == request.time
         && (!('deletedAt' in d) || d.deletedAt is timestamp);
     }
@@ -32,7 +33,7 @@ service cloud.firestore {
       allow create: if request.resource.data.keys().hasOnly(['entryId','snapshot','savedAt'])
         && request.resource.data.entryId is string && request.resource.data.entryId.size() > 0
         && request.resource.data.snapshot is map
-        && request.resource.data.snapshot.keys().hasOnly(['title','date','category','concept','explanation','example','observation','takeaway','tags','bookmark','sources'])
+        && request.resource.data.snapshot.keys().hasOnly(['title','date','category','concept','explanation','example','observation','takeaway','tags','bookmark','pinned','sources'])
         && validContent(request.resource.data.snapshot) && request.resource.data.savedAt == request.time;
       allow update: if false;
     }

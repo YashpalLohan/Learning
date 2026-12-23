@@ -34,7 +34,7 @@ export function deleteDocument(s, name, id) {
   return s.db.deleteDoc(s.db.doc(s.database, 'users', GLOBAL_USER, name, id));
 }
 
-const contentKeys = ['title','date','category','concept','explanation','example','observation','takeaway','tags','bookmark','sources'];
+const contentKeys = ['title','date','category','concept','explanation','example','observation','takeaway','tags','bookmark','pinned','sources'];
 function contentOf(data) {
   return Object.fromEntries(contentKeys.filter(key => data[key] !== undefined).map(key => [key,data[key]]));
 }

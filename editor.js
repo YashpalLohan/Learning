@@ -10,7 +10,7 @@ function safeURL(value) {
 // Keep only the formatting used by the editor, including safe web links.
 export function cleanHTML(value) {
   const doc = new DOMParser().parseFromString(String(value || ''), 'text/html');
-  const allowed = new Set(['P','DIV','BR','B','STRONG','I','EM','U','S','STRIKE','DEL','UL','OL','LI','H3','H4','BLOCKQUOTE','CODE','MARK']);
+  const allowed = new Set(['P','DIV','BR','B','STRONG','I','EM','U','S','STRIKE','DEL','UL','OL','LI','H1','H2','H3','H4','BLOCKQUOTE','CODE','MARK']);
   function clean(node) {
     if (node.nodeType === Node.TEXT_NODE) return escapeText(node.textContent);
     if (node.nodeType !== Node.ELEMENT_NODE || ['SCRIPT','STYLE'].includes(node.tagName)) return '';
@@ -41,10 +41,10 @@ export function storeRichValue(editor) {
 
 const groups = [
   [['bold','Bold','<b>B</b>'],['italic','Italic','<i>I</i>'],['underline','Underline','<u>U</u>'],['strikeThrough','Strikethrough','<s>S</s>']],
-  [['heading','Heading','H3'],['subheading','Subheading','H4'],['quote','Block quote','“ Quote']],
+  [['heading1','Heading 1','H1'],['heading2','Heading 2','H2'],['heading','Heading 3','H3'],['subheading','Heading 4','H4'],['quote','Block quote','“ Quote']],
   [['insertUnorderedList','Bulleted list','• List'],['insertOrderedList','Numbered list','1. List']],
   [['highlight','Highlight selection','Highlight'],['code','Inline code','&lt;/&gt;'],['link','Insert link','Link']],
-  [['undo','Undo','↶'],['redo','Redo','↷'],['removeFormat','Clear formatting','Clear']]
+  [['undo','Undo','↶'],['redo','Redo','↷'],['clear','Clear formatting','Clear']]
 ];
 export function editorToolbar() {
   return groups.map(group => `<span class="tool-group">${group.map(([command,label,text]) =>
@@ -87,10 +87,72 @@ export function attachEditor(editor, { showModal, closeModal, notify }) {
     }
     return selection;
   }
+  function closestTag(node, tags) {
+    let element = node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement;
+    while (element && element !== editor) {
+      if (tags.includes(element.tagName)) return element;
+      element = element.parentElement;
+    }
+    return null;
+  }
+  function unwrapBlock(block) {
+    if (!block?.parentNode) return;
+    const paragraph = document.createElement('p');
+    while (block.firstChild) paragraph.append(block.firstChild);
+    if (!paragraph.hasChildNodes()) paragraph.append(document.createElement('br'));
+    block.replaceWith(paragraph);
+  }
+  function clearFormatting(selection) {
+    const node = selection.anchorNode;
+    const quote = closestTag(node,['BLOCKQUOTE']);
+    const heading = closestTag(node,['H1','H2','H3','H4']);
+    const item = closestTag(node,['LI']);
+    const list = item?.parentElement;
+    document.execCommand('removeFormat',false,null);
+    if (quote?.isConnected) unwrapBlock(quote);
+    else if (heading?.isConnected) unwrapBlock(heading);
+    else if (item?.isConnected && list && ['UL','OL'].includes(list.tagName)) {
+      for (const li of [...list.children]) {
+        if (li.tagName !== 'LI') continue;
+        const paragraph = document.createElement('p');
+        while (li.firstChild) paragraph.append(li.firstChild);
+        if (!paragraph.hasChildNodes()) paragraph.append(document.createElement('br'));
+        list.before(paragraph);
+      }
+      list.remove();
+    }
+  }
   function changed() {
     editor.dispatchEvent(new Event('input', { bubbles: true }));
     remember(); updateCount();
   }
+  editor.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
+    const selection = window.getSelection();
+    if (!selection?.isCollapsed || !selection.rangeCount) return;
+    const quote = selection.anchorNode?.nodeType === Node.ELEMENT_NODE
+      ? selection.anchorNode.closest('blockquote')
+      : selection.anchorNode?.parentElement?.closest('blockquote');
+    if (!quote || !editor.contains(quote)) return;
+    const caret = selection.getRangeAt(0);
+    const afterCaret = document.createRange();
+    afterCaret.selectNodeContents(quote);
+    try { afterCaret.setStart(caret.endContainer,caret.endOffset); }
+    catch { return; }
+    // Browsers often put the caret inside the final paragraph (or span), not
+    // at the blockquote's outer boundary. Check whether any actual text follows.
+    if (afterCaret.toString().trim()) return;
+    event.preventDefault();
+    const paragraph = document.createElement('p');
+    paragraph.append(document.createElement('br'));
+    quote.after(paragraph);
+    const next = document.createRange();
+    next.selectNodeContents(paragraph);
+    next.collapse(true);
+    selection.removeAllRanges();
+    selection.addRange(next);
+    changed();
+  });
   document.addEventListener('selectionchange',remember);
   editor.addEventListener('input',updateCount);
   toolbar.addEventListener('mousedown', event => {
@@ -101,6 +163,11 @@ export function attachEditor(editor, { showModal, closeModal, notify }) {
     if (!button) return;
     const command = button.dataset.format;
     const selection = restore();
+    if (command === 'clear') {
+      clearFormatting(selection);
+      changed();
+      return;
+    }
     if (command === 'link') {
       showModal('Insert link', `<form id="editor-link-form" class="dialog-form">
         <div class="field"><label for="link-url">Web address</label><input id="link-url" type="url" placeholder="https://example.com" required></div>
@@ -138,8 +205,11 @@ export function attachEditor(editor, { showModal, closeModal, notify }) {
       }
       const tag = command === 'highlight' ? 'mark' : 'code';
       document.execCommand('insertHTML',false,`<${tag}>${cleanHTML(fragment.innerHTML)}</${tag}>`);
-    } else if (['heading','subheading','quote'].includes(command)) {
-      document.execCommand('formatBlock',false,{heading:'h3',subheading:'h4',quote:'blockquote'}[command]);
+    } else if (['heading1','heading2','heading','subheading','quote'].includes(command)) {
+      const target = {heading1:'H1',heading2:'H2',heading:'H3',subheading:'H4',quote:'BLOCKQUOTE'}[command];
+      const activeBlock = closestTag(selection.anchorNode,command === 'quote' ? ['BLOCKQUOTE'] : ['H1','H2','H3','H4']);
+      if (activeBlock?.tagName === target) unwrapBlock(activeBlock);
+      else document.execCommand('formatBlock',false,{heading1:'h1',heading2:'h2',heading:'h3',subheading:'h4',quote:'blockquote'}[command]);
     } else document.execCommand(command,false,null);
     changed();
   });
