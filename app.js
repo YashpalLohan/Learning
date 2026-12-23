@@ -343,7 +343,7 @@ function quoteView() {
           <button class="primary" type="submit">${icon('check')} ${item ? 'Update quote' : 'Save quote'}</button></div>
       </form></section>
       <aside class="word-history"><section class="panel"><div class="panel-heading"><div><h2>Saved quotes</h2><p>${recent.length} ${recent.length === 1 ? 'quote' : 'quotes'}</p></div></div>
-      ${recent.length ? `<div class="word-history-list">${recent.map(q => `<article class="word-history-row"><button class="word-history-open quote-history-open" data-action="read-quote" data-id="${esc(q.id)}"><span class="word-date">${esc(prettyDate(q.date,{month:'short',day:'numeric'}))}</span><span class="word-history-copy"><strong>${esc(q.text)}</strong><span class="muted">${esc([q.author,q.source].filter(Boolean).join(' · ') || 'No attribution')}</span></span></button>
+      ${recent.length ? `<div class="word-history-list">${recent.map(q => `<article class="word-history-row"><button class="word-history-open quote-history-open" data-action="read-quote" data-id="${esc(q.id)}"><span class="word-date">${esc(prettyDate(q.date,{month:'short',day:'numeric'}))}</span><span class="word-history-copy"><strong>${esc(q.text)}</strong><span class="muted">${esc([q.author || 'Anonymous',q.source].filter(Boolean).join(' · '))}</span></span></button>
         <div class="card-actions"><button class="icon-button" data-action="edit-quote" data-id="${esc(q.id)}" aria-label="Edit quote">${icon('pen')}</button><button class="icon-button" data-action="delete-quote" data-id="${esc(q.id)}" aria-label="Delete quote">${icon('trash')}</button></div></article>`).join('')}</div>` : empty('quote','No quotes saved','Add a quote to start your collection.')}</section></aside></div>`;
 }
 function render() {
@@ -644,7 +644,7 @@ document.addEventListener('click', async event => {
   if (action === 'read-quote') {
     const q = state.quotes.find(item => item.id === id);
     if (q) showModal('Saved quote',`<blockquote class="quote-reading">“${esc(q.text)}”</blockquote>
-      <p class="muted">${esc([q.author,q.source,prettyDate(q.date)].filter(Boolean).join(' · '))}</p>
+      <p class="muted">${esc([q.author || 'Anonymous',q.source,prettyDate(q.date)].filter(Boolean).join(' · '))}</p>
       <div class="tags" style="margin-top:16px">${(q.tags || []).map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>
       <div class="form-actions"><button class="primary" data-action="edit-quote" data-id="${esc(id)}">${icon('pen')} Edit quote</button></div>`,{reading:true});
     return;
