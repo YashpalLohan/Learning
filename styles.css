@@ -231,6 +231,10 @@ textarea { resize: vertical; min-height: 95px; }
 .word-history-copy { display: contents; }
 .word-history-copy strong { font: 700 15px 'Manrope', sans-serif; overflow-wrap: anywhere; }
 .word-history-copy .muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.quote-history-open { grid-template-columns: 56px minmax(0, 1fr); }
+.quote-history-open .word-history-copy { display: grid; gap: 5px; }
+.quote-history-open .word-history-copy strong { white-space: normal; font-weight: 500; line-height: 1.45; }
+.quote-reading { border-left: 3px solid var(--accent); margin: 12px 0; padding: 14px 18px; font: 500 20px/1.6 'Manrope', sans-serif; background: var(--accent-soft); border-radius: 0 12px 12px 0; }
 .word-history-row .card-actions { flex: none; padding: 0; }
 .word-form { display: grid; gap: 15px; }
 .word-top { display: grid; grid-template-columns: minmax(0, 1fr) 180px; gap: 14px; }

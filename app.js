@@ -12,11 +12,11 @@ const main = $('#main'), modal = $('#modal'), modalContent = $('#modal-content')
 const defaults = ['Cognitive Psychology','Social Psychology','Behavioral Psychology','Emotional Intelligence','Human Behavior','Personality Psychology','Mental Models','Relationships','Neuroscience','Self-Awareness','Decision Making','Miscellaneous'];
 const routes = [
   ['dashboard','Dashboard','home'], ['learnings','My Learnings','book'], ['add','Add Learning','pen'],
-  ['categories','Categories','layers'], ['calendar','Learning Calendar','calendar'], ['words','Word of the Day','word'], ['insights','Insights','chart'], ['trash','Trash bin','trash']
+  ['categories','Categories','layers'], ['calendar','Learning Calendar','calendar'], ['words','Word of the Day','word'], ['quotes','Quotes','quote'], ['insights','Insights','chart'], ['trash','Trash bin','trash']
 ];
 const state = {
   route: 'dashboard', services: null, entries: [], trash: [], custom: [], loading: firebase.configured, loadError: '',
-  heatYear: new Date().getFullYear(), words: [], wordLoading: true, editingWord: null,
+  heatYear: new Date().getFullYear(), words: [], wordLoading: true, editingWord: null, quotes: [], editingQuote: null,
   editing: null, dirty: false, month: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
   wordDate: '', wordDirty: false,
   selected: '', filters: { search: '', category: '', date: '', tag: '', sort: 'new', saved: false }
@@ -326,6 +326,26 @@ function wordView() {
     </section></aside></div>`;
   main.querySelectorAll('.editor').forEach(editor => attachEditor(editor,{showModal,closeModal,notify:toast}));
 }
+function quoteView() {
+  const item = state.quotes.find(q => q.id === state.editingQuote);
+  const recent = [...state.quotes].sort((a,b) => (b.date || '').localeCompare(a.date || ''));
+  main.innerHTML = heading('Quotes','Collect words that stay with you.') +
+    `<div class="word-layout"><section class="panel word-form-panel"><div class="panel-heading"><div><h2>${item ? 'Edit quote' : 'Add a quote'}</h2><p>Keep a meaningful quote and where it came from.</p></div></div>
+      <form id="quote-form" class="word-form">
+        ${field('quote-text','Quote',`<textarea id="quote-text" maxlength="5000" rows="5" required placeholder="Write the quote…">${esc(item?.text || '')}</textarea>`,true)}
+        <div class="word-top">
+          ${field('quote-author','Author',`<input id="quote-author" maxlength="200" placeholder="Who said it?" value="${esc(item?.author || '')}">`)}
+          ${field('quote-date','Date',`<input id="quote-date" type="date" required value="${esc(item?.date || today())}">`)}
+        </div>
+        ${field('quote-source','Source',`<input id="quote-source" maxlength="300" placeholder="Book, article, conversation…" value="${esc(item?.source || '')}">`,true)}
+        ${field('quote-tags','Tags',`<input id="quote-tags" maxlength="500" placeholder="e.g. resilience, learning" value="${esc((item?.tags || []).join(', '))}">`,true)}
+        <div class="form-actions">${item ? '<button type="button" class="secondary" data-action="cancel-quote-edit">Cancel edit</button>' : ''}
+          <button class="primary" type="submit">${icon('check')} ${item ? 'Update quote' : 'Save quote'}</button></div>
+      </form></section>
+      <aside class="word-history"><section class="panel"><div class="panel-heading"><div><h2>Saved quotes</h2><p>${recent.length} ${recent.length === 1 ? 'quote' : 'quotes'}</p></div></div>
+      ${recent.length ? `<div class="word-history-list">${recent.map(q => `<article class="word-history-row"><button class="word-history-open quote-history-open" data-action="read-quote" data-id="${esc(q.id)}"><span class="word-date">${esc(prettyDate(q.date,{month:'short',day:'numeric'}))}</span><span class="word-history-copy"><strong>${esc(q.text)}</strong><span class="muted">${esc([q.author,q.source].filter(Boolean).join(' · ') || 'No attribution')}</span></span></button>
+        <div class="card-actions"><button class="icon-button" data-action="edit-quote" data-id="${esc(q.id)}" aria-label="Edit quote">${icon('pen')}</button><button class="icon-button" data-action="delete-quote" data-id="${esc(q.id)}" aria-label="Delete quote">${icon('trash')}</button></div></article>`).join('')}</div>` : empty('quote','No quotes saved','Add a quote to start your collection.')}</section></aside></div>`;
+}
 function render() {
   renderChrome();
   if (state.route === 'dashboard') dashboard();
@@ -336,6 +356,7 @@ function render() {
   if (state.route === 'insights') insights();
   if (state.route === 'trash') trashView();
   if (state.route === 'words') wordView();
+  if (state.route === 'quotes') quoteView();
   if (state.loadError) main.insertAdjacentHTML('afterbegin',`<div class="notice" role="alert">${esc(state.loadError)} <button class="text-link" data-action="reload">Reload</button></div>`);
 }
 function entrySectionsHTML(e) {
@@ -620,6 +641,23 @@ document.addEventListener('click', async event => {
       <div class="form-actions"><button class="primary" data-action="edit-word" data-id="${esc(w.id)}">${icon('pen')} Edit word</button></div>`,{reading:true});
     return;
   }
+  if (action === 'read-quote') {
+    const q = state.quotes.find(item => item.id === id);
+    if (q) showModal('Saved quote',`<blockquote class="quote-reading">“${esc(q.text)}”</blockquote>
+      <p class="muted">${esc([q.author,q.source,prettyDate(q.date)].filter(Boolean).join(' · '))}</p>
+      <div class="tags" style="margin-top:16px">${(q.tags || []).map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>
+      <div class="form-actions"><button class="primary" data-action="edit-quote" data-id="${esc(id)}">${icon('pen')} Edit quote</button></div>`,{reading:true});
+    return;
+  }
+  if (action === 'edit-quote') { state.editingQuote = id; closeModal(); quoteView(); return; }
+  if (action === 'cancel-quote-edit') { state.editingQuote = null; quoteView(); return; }
+  if (action === 'delete-quote') {
+    const q = state.quotes.find(item => item.id === id);
+    if (!q) return;
+    modalAction = async () => { await firebase.deleteDocument(state.services,'quotes',id); state.editingQuote = null; toast('Quote deleted.'); };
+    showModal('Delete quote?',`<div class="dialog-form"><p>This quote will be permanently deleted.</p><div class="form-actions"><button class="secondary" data-action="close-modal">Cancel</button><button class="danger" data-action="confirm-delete">Delete quote</button></div></div>`);
+    return;
+  }
   if (action === 'edit-word') {
     state.editingWord = id; state.wordDirty = false; closeModal(); wordView(); return;
   }
@@ -764,7 +802,7 @@ document.addEventListener('click', async event => {
   }
   if (action === 'confirm-delete') {
     const fn = modalAction;
-    if (fn) await runAction(button,async () => { await fn(); closeModal(); if (state.route === 'words') wordView(); }); return;
+    if (fn) await runAction(button,async () => { await fn(); closeModal(); if (state.route === 'words') wordView(); if (state.route === 'quotes') quoteView(); }); return;
   }
   if (action === 'bookmark' && requireConnection()) {
     const entry = state.entries.find(e => e.id === id);
@@ -811,7 +849,7 @@ document.addEventListener('change', event => {
 });
 document.addEventListener('submit', async event => {
   const form = event.target;
-  if (!['learning-form','category-form','word-form'].includes(form.id)) return;
+  if (!['learning-form','category-form','word-form','quote-form'].includes(form.id)) return;
   event.preventDefault();
   const button = form.querySelector('[type=submit]');
   if (!requireConnection()) return;
@@ -826,6 +864,17 @@ document.addEventListener('submit', async event => {
       await firebase.saveDocument(state.services,'words',existing?.id || null,{word,date,...values});
       state.editingWord = null; state.wordDirty = false; toast('Word saved.');
       wordView();
+    });
+    return;
+  }
+  if (form.id === 'quote-form') {
+    const text = $('#quote-text').value.trim(), date = $('#quote-date').value;
+    const tags = [...new Set($('#quote-tags').value.split(',').map(t => t.trim()).filter(Boolean))];
+    if (!text || !date) { toast('Enter a quote and date.',true); return; }
+    if (tags.length > 100) { toast('Use no more than 100 tags.',true); return; }
+    await runAction(button,async () => {
+      await firebase.saveDocument(state.services,'quotes',state.editingQuote,{text,author:$('#quote-author').value.trim(),source:$('#quote-source').value.trim(),date,tags});
+      state.editingQuote = null; toast('Quote saved.'); quoteView();
     });
     return;
   }
@@ -940,6 +989,10 @@ async function startFirebase() {
     unsubscribers.push(firebase.watchCollection(state.services,'words',items => {
       state.words = items;
       if (state.route === 'words' && !state.wordDirty) wordView();
+    },failed));
+    unsubscribers.push(firebase.watchCollection(state.services,'quotes',items => {
+      state.quotes = items;
+      if (state.route === 'quotes') quoteView();
     },failed));
   } catch (error) {
     state.loading = false; state.loadError = 'Could not connect to Firebase. ' + errorMessage(error);

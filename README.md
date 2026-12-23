@@ -37,6 +37,7 @@ For another project, replace the exported object in **firebase-config.js** with 
 - Drafts automatically save to this browser's local storage. Reopen Add Learning or the same entry's editor to resume. Discard draft explicitly to remove it. Saving to Firestore clears the corresponding local draft.
 - Insights includes a yearly activity heatmap with year navigation and date selection.
 - Word of the Day has a separate vocabulary history with a word, date, meaning and personal notes. Rich formatting is available for each detail.
+- Quotes has a searchable-in-page collection of saved quotes with author, source, date and tags, plus edit and delete actions.
 - Add source references in the editor with a type, title, optional creator and web link.
 - Open Version history on a learning to preview and restore earlier edits. Restoring also archives the current version.
 - Reading mode provides a distraction-free view with adjustable text size and font.
@@ -52,6 +53,7 @@ Dates use local calendar days in YYYY-MM-DD format. A streak counts consecutive 
 - `dropdowns.js` — styled, keyboard-accessible dropdowns
 - `editor.js` — concept formatting and safe HTML handling
 - `drafts.js`, `sources.js`, `heatmap.js` — local drafts, source references and activity visualization
+- `firebase.js` stores the shared quotes and words alongside journal records
 - `firebase.js`, `firebase-config.js` — Firestore integration and web configuration
 - `firestore.rules`, `firebase.json` — rules and CLI configuration
 
@@ -61,5 +63,6 @@ Dates use local calendar days in YYYY-MM-DD format. A streak counts consecutive 
 - `users/global/categories/{categoryId}`
 - `users/global/versions/{versionId}`
 - `users/global/words/{wordId}`
+- `users/global/quotes/{quoteId}`
 
 Live listeners keep open views updated across visitors. Firestore rules must be published in the configured project before reads and writes can succeed.
